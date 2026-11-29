@@ -16,7 +16,7 @@
 template <std::size_t Capacity>
 class ecmcFastSampler {
 public:
-  static constexpr unsigned MaxChannels = 8;
+  static constexpr unsigned MaxChannels = 32;
   enum State : unsigned { Idle, Armed, Running, Complete, Stopped, Invalid };
   struct Source {
     const void *context = nullptr;

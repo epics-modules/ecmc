@@ -1,6 +1,6 @@
 # Fast sampler (experimental feature branch)
 
-First stage: EPICS-independent finite capture core. Eight channels, one session,
+First stage: EPICS-independent finite capture core. 32 channels, one session,
 integer cycle divisor, preallocated channel-major Float64 storage, explicit
 terminal ownership handoff. No runtime hook or asyn registration yet.
 
@@ -30,14 +30,14 @@ and before asyn publication. The gate stays closed in production until the
 independent control service is connected. The runtime gate supports explicit
 close and an in-flight acknowledgment; actual service must serialize control
 and ensure teardown waits outside existing RT locks. 65536 samples/channel
-(4 MiB) reserved in this experimental branch. Cycle index is runtime-relative.
+(16 MiB) reserved in this experimental branch. Cycle index is runtime-relative.
 
 Independent port ecmcSampler now exposes polled finite captures, with no
 RT callbacks and no waveform copies before completion. Configure contiguous
-SAMPLER_SOURCE1..8, SAMPLER_DIVISOR and SAMPLER_SAMPLES while Idle.
+SAMPLER_SOURCE1..32, SAMPLER_DIVISOR and SAMPLER_SAMPLES while Idle.
 SAMPLER_COMMAND: 1=start, 0=stop, 2=release. SAMPLER_STATE:
 0 Idle, 1 Armed, 2 Running, 3 Complete, 4 Stopped, 5 Invalid.
-Read SAMPLER_COUNT, SAMPLER_RATE, SAMPLER_SESSION and SAMPLER_DATA1..8
+Read SAMPLER_COUNT, SAMPLER_RATE, SAMPLER_SESSION and SAMPLER_DATA1..32
 after terminal state, then release. Capture max 65536 samples and 600 seconds.
 Source allowlist is direct axis scalar only. Configuration and readout are
 serialized by a non-RT mutex; shutdown closes admission before exit hooks.

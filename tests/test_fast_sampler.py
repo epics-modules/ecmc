@@ -25,7 +25,7 @@ int main() {
   Sampler::Result r{};
   assert(!s.result(r) && !s.channel(0));
   auto bad=c; bad.timeoutCycles=9; assert(!s.arm(bad));
-  bad=c; bad.channels=9; assert(!s.arm(bad));
+  bad=c; bad.channels=Sampler::MaxChannels+1; assert(!s.arm(bad));
   bad=c; bad.samples=129; assert(!s.arm(bad));
   assert(s.arm(c) && !s.arm(c));
   for(unsigned i=0;i<10;++i) {
@@ -46,6 +46,15 @@ int main() {
   assert(s.arm(c)); s.runtimeExitRT();
   assert(s.result(r) && r.state==Sampler::Stopped && r.samples==0);
   assert(s.release());
+  static_assert(Sampler::MaxChannels==32,"32-channel contract");
+  Sampler::Config full{};
+  full.channels=32; full.samples=1; full.timeoutCycles=1;
+  Signal signals[32]{};
+  for(unsigned i=0;i<32;++i) { signals[i]={double(i),true}; full.sources[i]={&signals[i],read}; }
+  assert(s.arm(full)); s.sampleRT(400);
+  assert(s.result(r) && r.channels==32 && r.samples==1);
+  for(unsigned i=0;i<32;++i) assert(s.channel(i)[0]==double(i));
+  assert(!s.channel(32) && s.release());
   // Exercise release/acquire handoff between actual threads.
   std::thread producer([&] {
     for(unsigned run=0;run<1000;++run) {
