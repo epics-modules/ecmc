@@ -3,7 +3,7 @@
 #include "ecmcAxisBase.h"
 #include "asynPortDriver.h"
 #include "epicsThread.h"
-#include "epicsEnv.h"
+#include "envDefs.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
