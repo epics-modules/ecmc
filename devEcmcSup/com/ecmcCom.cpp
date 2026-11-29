@@ -18,6 +18,7 @@
 #include "ecmcDefinitions.h"
 #include "ecmcMainThread.h"
 #include "ecmcRtLoggerPortDriver.h"
+#include "ecmcFastSamplerService.h"
 #include <sys/ipc.h>
 #include <sys/shm.h>
 #include <unistd.h>
@@ -109,6 +110,10 @@ int ecmcInit(void *asynPortObject) {
   if (ecmcRtLoggerPortDriverStart()) {
     LOGWARNING("WARNING: Failed to create RT logger asyn port driver. "
                "Continuing with IOC log output only.\n");
+  }
+
+  if (ecmcFastSamplerPortStart()) {
+    LOGWARNING("WARNING: Fast sampler asyn port unavailable.\n");
   }
 
   // Main asyn params
@@ -321,6 +326,7 @@ void ecmcDelDefaultAsynParams() {
 }
 
 void ecmcCleanup(int signum) {
+  ecmcFastSamplerRuntimeClose();
   setAppMode(ECMC_MODE_CONFIG);
 
   // Wait for thread to stop

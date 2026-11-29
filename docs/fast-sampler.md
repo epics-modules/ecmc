@@ -31,3 +31,14 @@ independent control service is connected. The runtime gate supports explicit
 close and an in-flight acknowledgment; actual service must serialize control
 and ensure teardown waits outside existing RT locks. 65536 samples/channel
 (4 MiB) reserved in this experimental branch. Cycle index is runtime-relative.
+
+Independent port ecmcSampler now exposes polled finite captures, with no
+RT callbacks and no waveform copies before completion. Configure contiguous
+SAMPLER_SOURCE1..8, SAMPLER_DIVISOR and SAMPLER_SAMPLES while Idle.
+SAMPLER_COMMAND: 1=start, 0=stop, 2=release. SAMPLER_STATE:
+0 Idle, 1 Armed, 2 Running, 3 Complete, 4 Stopped, 5 Invalid.
+Read SAMPLER_COUNT, SAMPLER_RATE, SAMPLER_SESSION and SAMPLER_DATA1..8
+after terminal state, then release. Capture max 65536 samples and 600 seconds.
+Source allowlist is direct axis scalar only. Configuration and readout are
+serialized by a non-RT mutex; shutdown closes admission before exit hooks.
+No automatic stream publication yet. One client must own the whole session.

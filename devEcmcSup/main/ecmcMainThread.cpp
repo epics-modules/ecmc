@@ -49,7 +49,7 @@
 #include "ecmcMotorRecordController.h"
 #include "ecmcCom.h"
 #include "ecmcMotionSequence.h"
-#include "ecmcFastSamplerRuntime.h"
+#include "ecmcFastSamplerService.h"
 
 /****************************************************************************/
 extern int allowCallbackEpicsState;
@@ -57,7 +57,7 @@ extern int allowCallbackEpicsState;
 static unsigned int counter                          = 0;
 // Fixed storage, no asyn publication from this object. Admission remains
 // closed until the independent sampler service is installed.
-static ecmcFastSamplerRuntime<65536> fastSampler;
+
 static struct timespec masterActivationTimeMonotonic = {};
 static struct timespec masterActivationTimeOffset    = {};
 static struct timespec masterActivationTimeRealtime  = {};
@@ -835,7 +835,7 @@ void cyclic_task(void *usr) {
       safetypluginError = safetyplugin->exeRTFunc(controllerError);
     }
 
-    fastSampler.tick(samplerCycle++);
+    ecmcSampler.tick(samplerCycle++);
 
     if (localAsynPort && localAsynPort->getEpicsState() >= 14) {
       updateAsynParams(0);
@@ -859,7 +859,7 @@ void cyclic_task(void *usr) {
     }
   }  // enc of RT-loop
 
-  fastSampler.exit();
+  ecmcSampler.exit();
   ecmcLogBufferSetCyclicProducer(false);
   clearControllerErrorObjectsRT();
 
@@ -1078,6 +1078,7 @@ int startRTthread() {
 
 int setAppModeCfg(int mode) {
   LOGINFO4("INFO:\t\tApplication in configuration mode.\n");
+  ecmcFastSamplerRuntimeClose();
   appModeCmdOld = appModeCmd;
   appModeCmd    = (app_mode_type)mode;
   ecmcRtLoggerSetEnabled(0);
@@ -1246,6 +1247,7 @@ int setAppModeRun(int mode) {
     return errorCode;
   }
   appModeStat = ECMC_MODE_RUNTIME;
+  ecmcFastSamplerRuntimeOpen();
   ecmcLogBufferSetRuntimeMode(1);
 
   if (asynPort) {
