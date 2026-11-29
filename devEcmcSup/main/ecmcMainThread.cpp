@@ -49,11 +49,15 @@
 #include "ecmcMotorRecordController.h"
 #include "ecmcCom.h"
 #include "ecmcMotionSequence.h"
+#include "ecmcFastSamplerRuntime.h"
 
 /****************************************************************************/
 extern int allowCallbackEpicsState;
 
 static unsigned int counter                          = 0;
+// Fixed storage, no asyn publication from this object. Admission remains
+// closed until the independent sampler service is installed.
+static ecmcFastSamplerRuntime<65536> fastSampler;
 static struct timespec masterActivationTimeMonotonic = {};
 static struct timespec masterActivationTimeOffset    = {};
 static struct timespec masterActivationTimeRealtime  = {};
@@ -509,6 +513,7 @@ void cyclic_task(void *usr) {
   ecmcAsynPortDriver *heldAsynPort = nullptr;
   epicsMutexId heldRTMutex = nullptr;
 
+  uint64_t samplerCycle = 0;
   ecmcLogBufferSetCyclicProducer(true);
   while (appModeCmd == ECMC_MODE_RUNTIME) {
     if (iocExitRequested.load(std::memory_order_acquire)) {
@@ -830,6 +835,8 @@ void cyclic_task(void *usr) {
       safetypluginError = safetyplugin->exeRTFunc(controllerError);
     }
 
+    fastSampler.tick(samplerCycle++);
+
     if (localAsynPort && localAsynPort->getEpicsState() >= 14) {
       updateAsynParams(0);
     }
@@ -852,6 +859,7 @@ void cyclic_task(void *usr) {
     }
   }  // enc of RT-loop
 
+  fastSampler.exit();
   ecmcLogBufferSetCyclicProducer(false);
   clearControllerErrorObjectsRT();
 

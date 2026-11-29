@@ -24,3 +24,10 @@ No new allocations, locks, callbacks or whole-waveform copies on RT.
 Next: bind real sources, integrate lifecycle, independent non-RT asyn driver
 and fixed waveform records, Python backend, timing/overflow tests. Finite
 capture first; streaming blocks later. No full ECMC build in this phase.
+
+Runtime stage: the cyclic loop now contains a gated hook after the safety plugin
+and before asyn publication. The gate stays closed in production until the
+independent control service is connected. The runtime gate supports explicit
+close and an in-flight acknowledgment; actual service must serialize control
+and ensure teardown waits outside existing RT locks. 65536 samples/channel
+(4 MiB) reserved in this experimental branch. Cycle index is runtime-relative.
