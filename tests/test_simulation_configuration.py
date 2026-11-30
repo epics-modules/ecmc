@@ -60,6 +60,7 @@ struct ConstantEntry {
     if (failExport) throw std::bad_alloc();
     return access;
   }
+  std::shared_ptr<ecmcDataAccess> getSamplerDataAccess() { return {}; }
 };
 struct Constants {
   ConstantEntry position{ECMC_EC_S32}, control{ECMC_EC_U16};
