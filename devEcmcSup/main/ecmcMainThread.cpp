@@ -871,6 +871,10 @@ void cyclic_task(void *usr) {
     heldAsynPort->unlock();
   }
 
+  // The cyclic loop has ended and all RT locks have been released. Close
+  // sampler admission and finish any non-RT source lookup before allowing
+  // configuration commands to invalidate the runtime source objects.
+  ecmcFastSamplerRuntimeClose();
   appModeStat = ECMC_MODE_CONFIG;
 
   // Write to SHM the this ioc closes down
