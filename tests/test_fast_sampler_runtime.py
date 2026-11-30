@@ -56,4 +56,17 @@ main=(SUP/"main/ecmcMainThread.cpp").read_text()
 assert main.index("safetypluginError = safetyplugin->exeRTFunc") < main.index("ecmcSampler.tick(samplerCycle++)")
 assert main.index("ecmcSampler.tick(samplerCycle++)") < main.index("updateAsynParams(0);",main.index("ecmcSampler.tick(samplerCycle++)"))
 assert main.index("ecmcSampler.exit();") < main.index("appModeStat = ECMC_MODE_CONFIG;",main.index("ecmcSampler.exit();"))
+# Source resolution must never take the main port lock used by the cyclic loop.
+service=(SUP/"com/ecmcFastSamplerService.cpp").read_text()
+assert "mainPort->lock()" not in service
+assert "asynPort->lock()" not in service
+arm=service[service.index("asynStatus arm()"):service.index("asynStatus readInt32(")]
+assert arm.index("std::lock_guard<std::mutex> lock(control)") < arm.index("resolve(name,")
+assert arm.index("!accepting") < arm.index("resolve(name,")
+close=service[service.index("void ecmcFastSamplerRuntimeClose()"):]
+assert close.index("lock(control)") < close.index("accepting=false") < close.index("ecmcSampler.close()")
+exit_hook=main.index("ecmcSampler.exit();")
+exit_unlock=main.index("heldAsynPort->unlock();",exit_hook)
+exit_close=main.index("ecmcFastSamplerRuntimeClose();",exit_hook)
+assert exit_unlock < exit_close < main.index("appModeStat = ECMC_MODE_CONFIG;",exit_hook)
 print("Sampler runtime gate, finite capture, close/exit and cyclic hook ordering passed.")
