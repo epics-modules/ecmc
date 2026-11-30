@@ -9,6 +9,8 @@ root = Path(__file__).resolve().parents[1]
 source = (root/'devEcmcSup/com/ecmcAsynPortDriver.cpp').read_text()
 start = source.index('int startQueuedSdosThenRuntime() {')
 worker = source[start:source.index('\n}\n}', start)+2]
+start = source.index('struct ecmcAsyncAppModeStartContext {')
+async_worker = source[start:source.index('\n}  // namespace', start)]
 source = (root/'devEcmcSup/ethercat/ecmcEc.cpp').read_text()
 start = source.index('  // Appended only here, after component/plugin configuration and autosave.')
 activate = source[start:source.index('  ECMC_RT_LOG_ETHERCAT_DEBUG', start)]
@@ -16,13 +18,16 @@ start = source.index('  // Startup reads must follow EtherLab')
 dispatch = source[start:source.index('  // Keep for later investigation', start)]
 
 stubs = r'''
+#include <atomic>
 #include <cassert>
+#include <cstdlib>
 #include <cstddef>
 #include <cstdio>
 #include <vector>
 #include <string>
 std::vector<std::string> events;
 const int ERROR_EC_SDO_STARTUP_PENDING=100;
+const int ERROR_EC_SDO_STARTUP_SUM_CHECK=0x2350E;
 bool iocRunning=true;
 int sleeps=0, collections=0, activationResult=0, modeCalls=0;
 int exitRequests=0, requestedExitCode=0;
@@ -54,6 +59,7 @@ struct ec_master_state_t { int al_states=2; };
 struct Ethercat {
  Queue sdoQueue_;
  bool sdoStartupFailureFatal_=false;
+ bool hasQueuedSdos() const { return true; }
  Queue& sdoQueue() { return sdoQueue_; }
  ec_master_state_t masterState_;
  void *master_=nullptr;
@@ -75,12 +81,13 @@ int setAppMode(int mode) {
  return error ? error : activationResult;
 }
 int logs=0;
+void ecmcConfigOrDie(const char*) { assert(false); }
 void ecmcRtLoggerLogError(const char*,...) { ++logs; }
 void ecmcRtLoggerLogInfo(const char*,...) { ++logs; }
 '''
 body = 'int Ethercat::activate() {\n' + activate + '\n return 0;\n}\n'
 body += 'void Ethercat::receiveVerification() {\n' + dispatch + '\n}\n'
-body += worker + r'''
+body += worker + '\n' + async_worker + r'''
 void reset() {
  assert(!port.held);
  ethercat=Ethercat{}; sdo=Sdo{}; sdoRestoreRecords.clear();
@@ -88,7 +95,13 @@ void reset() {
  sleeps=collections=activationResult=modeCalls=logs=0;
  exitRequests=requestedExitCode=0; events.clear();
 }
-int main() {
+int main(int argc, char**) {
+ if (argc > 1) {
+  reset();
+  activationResult=ERROR_EC_SDO_STARTUP_SUM_CHECK;
+  ecmcAsyncAppModeStartTask(new ecmcAsyncAppModeStartContext{0});
+  return 0; // Python asserts that the worker must exit before this point.
+ }
  reset();
  assert(startQueuedSdosThenRuntime()==0 && collections==1 && modeCalls==1 && !port.held);
  assert(events==std::vector<std::string>({"lock","component-plugin-settings","append-restored-last","master-activate-and-rt","unlock"}));
@@ -137,3 +150,6 @@ with tempfile.TemporaryDirectory() as directory:
     cpp.write_text(stubs+body)
     subprocess.run([os.environ.get('CXX','c++'),'-std=c++11','-O2','-Wall','-Wextra','-Werror',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+    rejected = subprocess.run([str(exe), '--sum-failure'], capture_output=True, text=True)
+    assert rejected.returncode == 1, rejected
+    assert 'IOC startup aborted by the startup SDO sum check (0x2350e)' in rejected.stderr, rejected

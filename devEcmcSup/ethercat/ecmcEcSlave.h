@@ -211,6 +211,8 @@ public:
   ecmcEcAsyncSDO *getSDOAsync(int index);
   int findSDOAsyncIndex(const char *name, int *index);
   bool hasStartupSdo(uint16_t index, int subindex) const;
+  // Return 1 for a known U32 write, 0 for no write, -1 for an opaque write.
+  int startupU32(uint16_t index, uint8_t subindex, uint32_t &value) const;
   int getAllowOffline();
 
 /* 
@@ -307,7 +309,13 @@ private:
   std::vector<ecmcEcAsyncSDO *>asyncSDOvector_;
   int asyncSDOCounter_;
   // -1 denotes a Complete Access download covering all subindices.
-  std::vector<std::pair<uint16_t,int>> startupSdoAddresses_;
+  struct StartupSdoWrite {
+    uint16_t index;
+    int subindex; // -1 for complete access
+    bool isU32;
+    uint32_t value;
+  };
+  std::vector<StartupSdoWrite> startupSdoWrites_;
 
   
   // Ensure important SDO settings like max current are set.

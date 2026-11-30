@@ -427,7 +427,88 @@ int ecmcEc::setPortWiringCheckEnable(bool enable) {
   return 0;
 }
 
+int ecmcEc::addStartupSdoU32SumCheck(int slave, int index1, int sub1, int index2,
+                                       int sub2, int maxEach, int maxSum) {
+  if (slave < 0 || slave > 0xffff || !findSlave(slave) ||
+      index1 < 0 || index1 > 0xffff || index2 < 0 || index2 > 0xffff ||
+      sub1 < 0 || sub1 > 0xff || sub2 < 0 || sub2 > 0xff ||
+      (index1 == index2 && sub1 == sub2) || maxEach <= 0 || maxSum < maxEach)
+    return ERROR_EC_SDO_CONFIG_CONFLICT;
+  startupSdoU32SumChecks_.push_back({
+    slave, {static_cast<uint16_t>(index1), static_cast<uint16_t>(index2)},
+    {static_cast<uint8_t>(sub1), static_cast<uint8_t>(sub2)},
+    static_cast<uint32_t>(maxEach), static_cast<uint32_t>(maxSum)
+  });
+  return 0;
+}
+
+int ecmcEc::validateStartupSdoU32Sums() {
+  for (const auto &check : startupSdoU32SumChecks_) {
+    auto *slave = findSlave(check.slave);
+    if (!slave) {
+      fprintf(stderr, "ERROR: ec%d.s%d: startup SDO sum check blocked activation. "
+                      "The registered slave is missing from the configuration.\n",
+              masterIndex_, check.slave);
+      return ERROR_EC_SDO_STARTUP_SUM_CHECK;
+    }
+    uint32_t values[2] = {};
+    for (int channel = 0; channel < 2; ++channel) {
+      const auto index = check.indices[channel];
+      const auto sub = check.subindices[channel];
+      const auto address = (static_cast<uint64_t>(check.slave) << 24) |
+                           (static_cast<uint64_t>(index) << 8) | sub;
+      const auto *pending = sdoQueue_.latestStartupWrite(address);
+      int resolved = 0;
+      if (pending) {
+        if (pending->target->startupIsU32()) {
+          values[channel] = static_cast<uint32_t>(pending->value);
+          resolved = 1;
+        } else {
+          resolved = -1;
+        }
+      } else {
+        resolved = slave->startupU32(index, sub, values[channel]);
+      }
+      if (resolved == 0) {
+        // An unconfigured channel can retain a nonzero current on the device.
+        uint8_t bytes[4] = {};
+        size_t received = 0;
+        uint32_t abortCode = 0;
+        if (!ecrt_master_sdo_upload(master_, check.slave, index, sub, bytes,
+                                    sizeof(bytes), &received, &abortCode) &&
+            received == sizeof(bytes)) {
+          values[channel] = EC_READ_U32(bytes);
+          resolved = 1;
+        }
+      }
+      if (resolved != 1) {
+        fprintf(stderr, "ERROR: ec%d.s%d: startup SDO sum check blocked activation. "
+               "Cannot resolve U32 value at 0x%04x:%02x: %s. "
+               "Check the slave and object address, or configure an explicit U32 startup value.\n",
+               masterIndex_, check.slave, index, sub,
+               resolved < 0 ? "last startup write is not a supported U32 value" :
+                              "stored value could not be uploaded as four bytes");
+        return ERROR_EC_SDO_STARTUP_SUM_CHECK;
+      }
+    }
+    const auto sum = static_cast<unsigned long long>(values[0]) + values[1];
+    if (values[0] > check.maxEach || values[1] > check.maxEach || sum > check.maxSum) {
+      fprintf(stderr, "ERROR: ec%d.s%d: startup SDO sum check blocked activation. "
+             "0x%04x:%02x=%u, 0x%04x:%02x=%u, total=%llu (limits: %u each, %u combined). "
+             "Reduce the configured values and check for later component or autosave overrides. "
+             "Verify that the selected limits match the installed hardware.\n",
+             masterIndex_, check.slave, check.indices[0], check.subindices[0], values[0],
+             check.indices[1], check.subindices[1], values[1], sum, check.maxEach, check.maxSum);
+      return ERROR_EC_SDO_STARTUP_SUM_CHECK;
+    }
+  }
+  return 0;
+}
+
 int ecmcEc::activate() {
+  // Check the effective configuration before appending restored writes.
+  const int sumError = validateStartupSdoU32Sums();
+  if (sumError) return sumError;
   // Appended only here, after component/plugin configuration and autosave.
   // Verification follows EtherLab's startup downloads; it holds motion, not OP.
   const int startupError=sdoQueue_.prepareStartup();

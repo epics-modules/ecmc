@@ -1593,7 +1593,7 @@ int ecmcEcSlave::addSDOWrite(uint16_t sdoIndex,
                                  sdoSubIndex,
                                  writeValue,
                                  byteSize);
-  if (!error) startupSdoAddresses_.push_back({sdoIndex,sdoSubIndex});
+  if (!error) startupSdoWrites_.push_back({sdoIndex, sdoSubIndex, byteSize == 4, writeValue});
   return error;
 }
 
@@ -1623,7 +1623,11 @@ int ecmcEcSlave::addSDOWriteDT(uint16_t       sdoIndex,
                                    sdoSubIndex,
                                    value,
                                    dt);
-  if (!error) startupSdoAddresses_.push_back({sdoIndex,sdoSubIndex});
+  if (!error) {
+    unsigned int parsed = 0;
+    const bool isU32 = dt == ECMC_EC_U32 && sscanf(value, "%u", &parsed) == 1;
+    startupSdoWrites_.push_back({sdoIndex, sdoSubIndex, isU32, parsed});
+  }
   return error;
 }
 
@@ -1828,7 +1832,7 @@ int ecmcEcSlave::addSDOWriteComplete(uint16_t    sdoIndex,
                                      sdoIndex,
                                      dataBuffer,
                                      (size_t)byteSize);
-  if (!error) startupSdoAddresses_.push_back({sdoIndex,-1});
+  if (!error) startupSdoWrites_.push_back({sdoIndex, -1, false, 0});
   return error;
 }
 
@@ -1857,7 +1861,7 @@ int ecmcEcSlave::addSDOWriteBuffer(uint16_t    sdoIndex,
                                        sdoSubIndex,
                                        dataBuffer,
                                        (size_t)byteSize);
-  if (!error) startupSdoAddresses_.push_back({sdoIndex,sdoSubIndex});
+  if (!error) startupSdoWrites_.push_back({sdoIndex, sdoSubIndex, false, 0});
   return error;
 }
 
@@ -2115,14 +2119,19 @@ int ecmcEcSlave::addSimEntry(std::string    id,
   return 0;
 }
 
-namespace {
-bool sdoAddressMatches(const std::vector<std::pair<uint16_t,int>> &addresses,
-                        uint16_t index, int subindex) {
-  for (const auto &address : addresses)
-    if (address.first==index && (address.second<0 || subindex<0 || address.second==subindex)) return true;
+bool ecmcEcSlave::hasStartupSdo(uint16_t index, int subindex) const {
+  for (const auto &write : startupSdoWrites_)
+    if (write.index == index && (write.subindex < 0 || subindex < 0 || write.subindex == subindex))
+      return true;
   return false;
 }
-}
-bool ecmcEcSlave::hasStartupSdo(uint16_t index, int subindex) const {
-  return sdoAddressMatches(startupSdoAddresses_,index,subindex);
+
+int ecmcEcSlave::startupU32(uint16_t index, uint8_t subindex, uint32_t &value) const {
+  for (auto it = startupSdoWrites_.rbegin(); it != startupSdoWrites_.rend(); ++it) {
+    if (it->index != index || (it->subindex >= 0 && it->subindex != subindex)) continue;
+    if (!it->isU32) return -1;
+    value = it->value;
+    return 1;
+  }
+  return 0;
 }

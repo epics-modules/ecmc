@@ -36,6 +36,7 @@
 #include "ecrt.h"
 #include "ecmcDefinitions.h"
 #include "ecmcErrorsList.h"
+#include "ecmcSdoErrors.h"
 #include "ecmcGlobals.h"
 #include "ecmcOctetIF.h"
 #include "ecmcEthercat.h"
@@ -1220,7 +1221,9 @@ int setAppModeRun(int mode) {
     ecrt_master_application_time(ec->getMaster(),
                                  TIMESPEC2NS(masterActivationTimeRealtime));
 
-    if (ec->activate()) {
+    const int activationError = ec->activate();
+    if (activationError == ERROR_EC_SDO_STARTUP_SUM_CHECK) return activationError;
+    if (activationError) {
       LOGERR("ERROR:\t\tActivation of master failed.\n");
       return ERROR_MAIN_EC_ACTIVATE_FAILED;
     }

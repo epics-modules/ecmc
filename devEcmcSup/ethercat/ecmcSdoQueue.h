@@ -16,6 +16,7 @@ public:
   // Startup registration is non-RT; verification uses the normal RT poller.
   virtual int configureStartupWrite(uint64_t) { return -1; }
   virtual int beginStartupVerification(uint64_t) { return -1; }
+  virtual bool startupIsU32() const { return false; }
   virtual bool queuedTransferReady() const { return true; }
   virtual uint64_t startupAddress() const {
     return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(this));
@@ -43,6 +44,15 @@ public:
     ++count_;
     target.queuedRequestAccepted();
     return 0;
+  }
+  // Resolve pending writes in the same order as prepareStartup().
+  const Request *latestStartupWrite(uint64_t address) const {
+    if (running_) return nullptr;
+    for (size_t i = count_; i > 0; --i) {
+      const auto &request = items_[(head_ + i - 1) % CAPACITY];
+      if (request.write && request.target->startupAddress() == address) return &request;
+    }
+    return nullptr;
   }
   // Call after all component configuration and restore, immediately before
   // activation, under the producer lock. EtherLab executes appended writes in

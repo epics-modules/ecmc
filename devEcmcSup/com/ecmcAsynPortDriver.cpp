@@ -39,6 +39,7 @@
 #include <alarm.h>
 
 #include "ecmcAsynPortDriver.h"
+#include "ecmcSdoErrors.h"
 #include "ecmcOctetIF.h"
 #include "ecmcCmdParser.h"
 #include "gitversion.h"
@@ -2212,6 +2213,11 @@ static void ecmcAsyncAppModeStartTask(void *userData) {
          delaySeconds);
   if (ec && ec->hasQueuedSdos()) {
     const int error=startQueuedSdosThenRuntime();
+    if (error == ERROR_EC_SDO_STARTUP_SUM_CHECK) {
+      fprintf(stderr, "ERROR: IOC startup aborted by the startup SDO sum check (0x%x). "
+                      "Correct the settings above before restarting.\n", error);
+      exit(EXIT_FAILURE);
+    }
     if (error) printf("SDO startup: start failed (0x%x). Check diagnostics; correct the cause before retrying startup.\n",error);
   } else {
     ecmcConfigOrDie("Cfg.SetAppMode(1)");

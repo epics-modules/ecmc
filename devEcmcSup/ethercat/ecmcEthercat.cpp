@@ -2052,6 +2052,13 @@ int ecUseClockRealtime(int useClkRT) {
   return ec->useClockRealtime(useClkRT);
 }
 
+int ecAddStartupSdoU32SumCheck(int slave, int index1, int sub1, int index2, int sub2,
+                               int maxEach, int maxSum) {
+  if (ecmcSelectedSimulation()) return 0;
+  if (!ec || !ec->getInitDone()) return ERROR_MAIN_EC_NOT_INITIALIZED;
+  return ec->addStartupSdoU32SumCheck(slave, index1, sub1, index2, sub2, maxEach, maxSum);
+}
+
 int ecConfigureSdoQueue(int slavePosition, const char *name,
                         int writeOnValue, int preopOnly) {
   if (ecmcSelectedSimulation()) {

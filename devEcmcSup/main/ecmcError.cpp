@@ -1615,6 +1615,9 @@ const char * ecmcError::convertErrorIdToString(int errorId) {
   case 0x23507: // ECSDOASYNC
     return "ERROR_EC_SDO_ASYNC_NAME_AMBIGUOUS";
 
+  case 0x2350E:
+    return "ERROR_EC_SDO_STARTUP_SUM_CHECK";
+
   case 0x24000:  // ECSLAVE
     return "ERROR_EC_SLAVE_CONFIG_FAILED";
 

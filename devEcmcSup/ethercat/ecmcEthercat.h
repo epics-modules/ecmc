@@ -374,6 +374,9 @@ int ecAddSdoAsync(
  * Exposes value, writevalue, bytes, readcmd, writecmd, busy and error parameters.
  */
 /** Opt-in queue policy for an existing scalar async SDO alias. */
+int ecAddStartupSdoU32SumCheck(int slave, int index1, int sub1, int index2, int sub2,
+                               int maxEach, int maxSum);
+
 int ecConfigureSdoQueue(int slavePosition, const char *name,
                         int writeOnValue, int preopOnly);
 

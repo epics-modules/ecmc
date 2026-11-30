@@ -2433,6 +2433,18 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
     return ecConfigureSdoQueue(iValue,cIdBuffer,iValue2,iValue3);
   }
 
+  if (strncmp(myarg_1, "EcAddStartupSdoU32SumCheck(", 27) == 0) {
+    unsigned int index1, sub1, index2, sub2;
+    int end = 0;
+    nvals = sscanf(myarg_1, "EcAddStartupSdoU32SumCheck(%d,0x%x,0x%x,0x%x,0x%x,%d,%d)%n",
+                   &iValue, &index1, &sub1, &index2, &sub2, &iValue2, &iValue3, &end);
+    if (nvals != 7 || !end || myarg_1[end] ||
+        index1 > 0xffff || index2 > 0xffff || sub1 > 0xff || sub2 > 0xff)
+      return ERROR_MAIN_PARSER_INVALID_FORMAT;
+    RETURN_ERROR_IF_RUNTIME_CFG_CMD("EcAddStartupSdoU32SumCheck");
+    return ecAddStartupSdoU32SumCheck(iValue, index1, sub1, index2, sub2, iValue2, iValue3);
+  }
+
   // Exit the IOC if startup SDO readback verification fails (default: 0).
   nvals=sscanf(myarg_1,"EcSetSdoStartupFailureFatal(%d)",&iValue);
   if (nvals==1) {

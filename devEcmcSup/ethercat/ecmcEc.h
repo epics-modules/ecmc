@@ -143,6 +143,8 @@ public:
   void setSdoStartupFailureFatal(bool enable) { sdoStartupFailureFatal_ = enable; }
   void reportStartupSdoStatus() const;
   int validateStartupSdo(const ecmcEcAsyncSDO *sdo);
+  int addStartupSdoU32SumCheck(int slave, int index1, int sub1, int index2, int sub2,
+                              int maxEach, int maxSum);
   ecmcSdoQueue &sdoQueue() { return sdoQueue_; }
   int readSoE(uint16_t slavePosition,  /**< Slave position. */
               uint8_t  driveNo,  /**< Drive number. */
@@ -275,6 +277,15 @@ private:
                        timespec time2);
   bool     validEntryType(ecmcEcDataType dt);
   ec_master_t *master_;
+  struct StartupSdoU32SumCheck {
+    int slave;
+    uint16_t indices[2];
+    uint8_t subindices[2];
+    uint32_t maxEach;
+    uint32_t maxSum;
+  };
+  std::vector<StartupSdoU32SumCheck> startupSdoU32SumChecks_;
+  int validateStartupSdoU32Sums();
   ecmcSdoQueue sdoQueue_{ERROR_EC_SDO_QUEUE_FULL};
   std::vector<ecmcEcAsyncSDO *> queuedSdos_;
   ec_master_state_t masterStateOld_;

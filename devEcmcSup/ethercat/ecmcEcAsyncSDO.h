@@ -71,6 +71,7 @@ public:
   int configureStartupWrite(uint64_t value) override;
   int beginStartupVerification(uint64_t value) override;
   bool queuedTransferReady() const override;
+  bool startupIsU32() const override { return dt_ == ECMC_EC_U32; }
   uint64_t startupAddress() const override {
     return (static_cast<uint64_t>(slaveId_)<<24) |
            (static_cast<uint64_t>(index_)<<8) | subindex_;
