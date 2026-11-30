@@ -48,10 +48,14 @@ ecN.sM.entry. Append .bit with a zero-based bit index to select one bit of an
 integer entry. Axis words use axN.status and axN.control. These words also
 support a zero-based bit suffix, for example ax5.status.1 for enabled and
 ax5.status.3 for busy. PLC channels sample the most recent value of the PLC variable.
-The cyclic sampler and the ordinary EPICS write path share the main asyn
-port lock. The ecmcWriteParam IOC shell command takes the same lock for its
-write. Simulated entries and providers with other unsynchronized writers
-require separate support.
+Cyclic value sampling runs under the existing main asyn port lock, which
+also serializes ordinary EPICS writes and IOC-shell ecmcWriteParam writes.
+The sampler service itself never acquires that lock, including on Start:
+source metadata is resolved under the sampler's non-RT control mutex while
+runtime admission is open. Runtime close uses the same control mutex before
+configuration or source teardown. The cyclic exit closes admission after
+releasing RT locks and before publishing configuration mode. Simulated
+entries and providers with other unsynchronized writers require separate support.
 The sampler accepts float32/float64 and signed or unsigned scalar integers up
 to 32 bits. Configuration and readout are serialized by a non-RT mutex; shutdown closes admission before exit hooks.
 No automatic stream publication yet. One client must own the whole session.
