@@ -70,6 +70,7 @@ public:
   int          createPLC(int plcIndex,
                          int skipCycles);
   int          deletePLC(int plcIndex);
+  std::shared_ptr<ecmcDataAccess> getSamplerDataSource(const char *name);
   int linkDataInput(int plcIndex, const char *name, int axisIndex,
                     ecmcDataLink *target, int entryIndex, int conversion);
   int linkAxisDataInput(int sourceAxis, const char *name, int axisIndex,
@@ -174,7 +175,7 @@ private:
                                 const char *exprStr);
   int          parseFunctions(int         plcIndex,
                               const char *exprStr);
-  int          findGlobalDataIF(char           *varName,
+  int          findGlobalDataIF(const char     *varName,
                                 ecmcPLCDataIF **outDataIF);
   int          getPLCErrorID();
   int          plcVarNameValid(const char *plcVar);
@@ -205,7 +206,11 @@ private:
   std::vector<size_t> dataInputIndices_[ECMC_MAX_AXES];
   int          globalVariableCount_;
 
-  // Dedicateed plcs then one per axis
+  void rebuildStandalonePlcList();
+  int standalonePlcIds_[ECMC_MAX_PLCS] = {};
+  int standalonePlcCount_ = 0;
+
+  // Standalone PLCs followed by one slot per axis.
   ecmcPLCTask *plcs_[ECMC_MAX_PLCS + ECMC_MAX_AXES];
   ecmcAxisBase *axes_[ECMC_MAX_AXES];
   ecmcAxisGroup *axisGrp_[ECMC_MAX_AXES];

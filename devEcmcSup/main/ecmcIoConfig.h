@@ -22,7 +22,8 @@ private:
   int previous_;
 };
 // Configuration lookup only. Both backends expose the same bound descriptor.
-int ecmcResolveIoEntry(int master, int slave, const char *name, std::shared_ptr<ecmcDataAccess> &access);
+int ecmcResolveIoEntry(int master, int slave, const char *name,
+                       std::shared_ptr<ecmcDataAccess> &access, bool forSampling = false);
 int ecmcResolveIoEntry(int slave, const char *name, std::shared_ptr<ecmcDataAccess> &access);
 int ecmcEnableIoMotionChecks(int slave);
 int ecmcValidateSimulations();

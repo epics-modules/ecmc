@@ -74,6 +74,7 @@ public:
               std::string         id);
   virtual ~ecmcEcEntry();
   virtual std::shared_ptr<ecmcDataAccess> getDataAccess();
+  std::shared_ptr<ecmcDataAccess> getSamplerDataAccess();
   void                  initVars();
   uint16_t              getEntryIndex();
   uint8_t               getEntrySubIndex();
@@ -126,6 +127,7 @@ public:
 
 protected:
   std::shared_ptr<ecmcDataAccess> getDirectDataAccess();
+  void describeDirectDataAccess(ecmcDataAccess &access);
   typedef void (ecmcEcEntry::*processImageReadFuncPtr)();
   typedef void (ecmcEcEntry::*processImageWriteFuncPtr)();
 

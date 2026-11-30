@@ -43,7 +43,7 @@ constants = '\n'.join(re.findall(
     r'^#define (?:ECMC_MAX_(?:AXES|PLCS|PLUGINS|MST_SLVS_SMS|MOTION_SEQUENCES)\b|AXIS_PLC_ID_TO_PLC_ID\().*',
     definitions + '\n' + sequence_header, re.M))
 
-stubs = r'''
+stubs = constants + '\n' + r'''
 #include <atomic>
 #include <cassert>
 #include <cstdio>
@@ -128,7 +128,7 @@ struct Plc {
   bool hasDataInputProducers() const { return dataInputs; }
   void updateDataInputHealth(int id) { trace.push_back("input-health-" + std::to_string(id)); }
   int axisCalls = 0, globalCalls = 0;
-  void execute(int id, int) { ++axisCalls; trace.push_back("axis-plc-" + std::to_string(id)); }
+  void execute(int id, int) { ++axisCalls; trace.push_back("axis-plc-" + std::to_string(id - ECMC_MAX_PLCS)); }
   void execute(int) { ++globalCalls; trace.push_back("global-plc"); }
 };
 struct Ethercat {
@@ -169,7 +169,6 @@ const std::vector<ecmcIoDriver *> &ecmcAdditionalIoDrivers() { return configured
 using ecmcEc = Ethercat;
 #define ECMCEC_H_
 #include "ecmcEthercatDriver.h"
-''' + constants + r'''
 using ecmcAxisBase = Axis;
 using ecmcMasterSlaveStateMachine = Task;
 using ecmcPluginLib = Task;
@@ -180,6 +179,10 @@ struct Rig {
   Axis axes[3] = {Axis("axis-2"), Axis("axis-7"), Axis("axis-11")};
   Task sequence{"sequence"}, pvt{"pvt"}, masterSlave{"master-slave"};
   Task plugin{"plugin", 17}, cppLogic{"cpp-logic", 23}, safety{"safety", 31};
+  struct Sampler {
+    void tick(uint64_t) {}
+  } ecmcSampler;
+  uint64_t samplerCycle = 0;
   Task *safetyplugin = &safety;
   Task *pvtCtrl_ = &pvt;
   Axis *axisObjects[ECMC_MAX_AXES] = {};
@@ -310,15 +313,15 @@ body = master_identity + initialization + r'''
       tick();
       assert(startup.axisInitializationReleased && !startup.commandsReleased);
       expectDispatch(0,1);
-      expectTrace({"axis-plc-18", "axis-2", "axis-plc-23", "axis-7", "axis-plc-27", "axis-11", "plugin", "cpp-logic", "global-plc", "safety", "publish", "time-offset"});
+      expectTrace({"axis-plc-2", "axis-2", "axis-plc-7", "axis-7", "axis-plc-11", "axis-11", "plugin", "cpp-logic", "global-plc", "safety", "publish", "time-offset"});
       readyAxes();
       diagnosticsUpdateFreqHz = 1;
       tick();
       expectDispatch(1,1);
       // COMPAT: masterless dispatch and slow diagnostics retain their order;
       // receive/send and bus diagnostics are skipped, timing offset still updates.
-      expectTrace({"sequence", "axis-plc-18", "axis-2", "axis-plc-23", "axis-7",
-                   "axis-plc-27", "axis-11", "pvt", "master-slave", "plugin",
+      expectTrace({"sequence", "axis-plc-2", "axis-2", "axis-plc-7", "axis-7",
+                   "axis-plc-11", "axis-11", "pvt", "master-slave", "plugin",
                    "cpp-logic", "global-plc", "status", "slow-axis-2", "slow-axis-7",
                    "slow-axis-11", "safety", "publish", "time-offset"});
       assert(ethercat.receives == 0 && ethercat.timingChecks == 0 && ethercat.resets == 0);
@@ -352,8 +355,8 @@ body = master_identity + initialization + r'''
       ticks(8);
       diagnosticsUpdateFreqHz = 1;
       tick();
-      expectTrace({"receive", "sequence", "axis-plc-18", "axis-2",
-                   "axis-plc-23", "axis-7", "axis-plc-27", "axis-11",
+      expectTrace({"receive", "sequence", "axis-plc-2", "axis-2",
+                   "axis-plc-7", "axis-7", "axis-plc-11", "axis-11",
                    "pvt", "master-slave", "plugin", "cpp-logic", "global-plc",
                    "bus-state", "status", "slow-axis-2", "slow-axis-7",
                    "slow-axis-11", "slow-bus", "safety", "publish", "send"});
@@ -377,8 +380,8 @@ body = master_identity + initialization + r'''
       commands = ECMC_GLOBAL_CMD_DISABLE_ALL_AXES;
       tick();
       expectTrace({"receive", "sequence", "disable-axis-2", "disable-axis-7",
-                   "disable-axis-11", "axis-plc-18", "axis-2", "axis-plc-23",
-                   "axis-7", "axis-plc-27", "axis-11", "pvt", "master-slave",
+                   "disable-axis-11", "axis-plc-2", "axis-2", "axis-plc-7",
+                   "axis-7", "axis-plc-11", "axis-11", "pvt", "master-slave",
                    "plugin", "cpp-logic", "global-plc", "disable-axis-2",
                    "disable-axis-7", "disable-axis-11", "safety", "publish", "send"});
       assert(commands == 0);
@@ -386,8 +389,8 @@ body = master_identity + initialization + r'''
     } else if (scenario == 9) {
       // Common-input health is refreshed after each axis PLC, before that axis.
       tick();
-      expectTrace({"receive", "sequence", "axis-plc-18", "input-health-2", "axis-2",
-                   "axis-plc-23", "input-health-7", "axis-7", "axis-plc-27",
+      expectTrace({"receive", "sequence", "axis-plc-2", "input-health-2", "axis-2",
+                   "axis-plc-7", "input-health-7", "axis-7", "axis-plc-11",
                    "input-health-11", "axis-11", "pvt", "master-slave", "plugin",
                    "cpp-logic", "global-plc", "safety", "publish", "send"});
     } else if (scenario == 10) {
@@ -407,8 +410,8 @@ body = master_identity + initialization + r'''
       expectDispatch(0);
     } else if (scenario == 12) {
       tick();
-      expectTrace({"receive", "sim-input", "sequence", "axis-plc-18", "axis-2", "axis-plc-23", "axis-7",
-        "axis-plc-27", "axis-11", "pvt", "master-slave", "plugin", "cpp-logic", "global-plc",
+      expectTrace({"receive", "sim-input", "sequence", "axis-plc-2", "axis-2", "axis-plc-7", "axis-7",
+        "axis-plc-11", "axis-11", "pvt", "master-slave", "plugin", "cpp-logic", "global-plc",
         "safety", "publish", "send", "sim-output"});
       expectDispatch(1);
     } else if (scenario == 13) {
@@ -452,8 +455,9 @@ void checkRuntimeObjects() {
   assert(sparse.activeAxes[0] == &rig.axes[0]);
   assert(sparse.activeAxes[1] == &rig.axes[1]);
   assert(sparse.activeAxes[2] == &rig.axes[2]);
-  assert(sparse.activeAxisPlcId[0] == 18 && sparse.activeAxisPlcId[1] == 23 &&
-         sparse.activeAxisPlcId[2] == 27);
+  assert(sparse.activeAxisPlcId[0] == AXIS_PLC_ID_TO_PLC_ID(2) &&
+         sparse.activeAxisPlcId[1] == AXIS_PLC_ID_TO_PLC_ID(7) &&
+         sparse.activeAxisPlcId[2] == AXIS_PLC_ID_TO_PLC_ID(11));
   assert(sparse.activeMasterSlaveCount == 1 && sparse.activeMasterSlaves[0] == &rig.masterSlave);
   assert(sparse.activePluginCount == 1 && sparse.activePlugins[0] == &rig.plugin);
   assert(sparse.activeCppLogicCount == 1 && sparse.activeCppLogics[0] == &rig.cppLogic);
@@ -508,7 +512,8 @@ void checkRuntimeObjects() {
   const RuntimeObjects next(rig.axisObjects, rig.masterSlaveObjects, rig.pluginObjects,
                             rig.cppLogicObjects, rig.motionSequenceObjects);
   assert(next.activeAxisCount == 2 && next.activeAxes[0] == &rig.axes[1]);
-  assert(next.activeAxisPlcId[0] == 23 && next.activeAxisPlcId[1] == 27);
+  assert(next.activeAxisPlcId[0] == AXIS_PLC_ID_TO_PLC_ID(7) &&
+         next.activeAxisPlcId[1] == AXIS_PLC_ID_TO_PLC_ID(11));
   assert(next.activePluginCount == 1 && next.activePlugins[0] == &alternate);
 }
 int main() {

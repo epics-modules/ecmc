@@ -57,6 +57,7 @@ class ecmcEcEntry {
 public:
   std::shared_ptr<ecmcDataAccess> view;
   std::shared_ptr<ecmcDataAccess> getDataAccess() { return view; }
+  std::shared_ptr<ecmcDataAccess> getSamplerDataAccess() { return {}; }
 };
 struct ecmcEcSlave {
   std::map<std::string, ecmcEcEntry *> entries;
@@ -99,7 +100,10 @@ struct SourceObjects : ecmcDataLink {
   double getKff() { return 19; }
 };
 struct ecmcAxisBase {
-  struct { ecmcAxisDataStatus status_ = {}; } data_;
+  struct {
+    ecmcAxisDataStatus status_ = {};
+    ecmcAsynDataItem *axAsynParams_[ECMC_ASYN_AX_PAR_COUNT] = {};
+  } data_;
   SourceObjects objects;
   SourceObjects *getTraj() { return &objects; }
   SourceObjects *getSeq() { return &objects; }
@@ -218,7 +222,10 @@ for signature in ('int parseEcPath(', 'static bool validObjectPath(', 'int getMa
                   'int getAxMonFuncType(', 'int getAxDriveFuncType('):
     implementation += method(utils, signature)
 configuration = (SUP / 'main/ecmcIoConfig.cpp').read_text()
-implementation += method(configuration, 'int ecmcResolveIoEntry(int master,')
+implementation += (
+    "int ecmcResolveIoEntry(int, int, const char *, std::shared_ptr<ecmcDataAccess> &, bool = false);\n"
+    + method(configuration, 'int ecmcResolveIoEntry(int master,')
+)
 for signature in ('int resolveDataInputTarget(', 'int makeIoDataView(', 'int linkDataToObject(', 'int unlinkDataFromObject('):
     implementation += method(general, signature)
 implementation += method(parser, 'static char *trimWhitespace(')

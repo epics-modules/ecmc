@@ -38,7 +38,20 @@ SAMPLER_SOURCE1..32, SAMPLER_DIVISOR and SAMPLER_SAMPLES while Idle.
 SAMPLER_COMMAND: 1=start, 0=stop, 2=release. SAMPLER_STATE:
 0 Idle, 1 Armed, 2 Running, 3 Complete, 4 Stopped, 5 Invalid.
 Read SAMPLER_COUNT, SAMPLER_RATE, SAMPLER_SESSION and SAMPLER_DATA1..32
-after terminal state, then release. Capture max 65536 samples and 600 seconds.
-Source allowlist is direct axis scalar only. Configuration and readout are
-serialized by a non-RT mutex; shutdown closes admission before exit hooks.
+after terminal state, then release. SAMPLER_INVALID_CHANNEL reports the
+one-based source slot for a rejected source or a channel that became invalid
+during capture. Capture max 65536 samples and 600 seconds.
+Sources include direct axis scalars (for example, ax6.enc.actpos), PLC scalar
+parameters registered under plcs. (for example, plcs.ax12.mon.lowsoftlim or
+plcs.plc1.static.value), and physical EtherCAT inputs and outputs named
+ecN.sM.entry. Append .bit with a zero-based bit index to select one bit of an
+integer entry. Axis words use axN.status and axN.control. These words also
+support a zero-based bit suffix, for example ax5.status.1 for enabled and
+ax5.status.3 for busy. PLC channels sample the most recent value of the PLC variable.
+The cyclic sampler and the ordinary EPICS write path share the main asyn
+port lock. The ecmcWriteParam IOC shell command takes the same lock for its
+write. Simulated entries and providers with other unsynchronized writers
+require separate support.
+The sampler accepts float32/float64 and signed or unsigned scalar integers up
+to 32 bits. Configuration and readout are serialized by a non-RT mutex; shutdown closes admission before exit hooks.
 No automatic stream publication yet. One client must own the whole session.

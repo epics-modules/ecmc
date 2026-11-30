@@ -4957,6 +4957,7 @@ ecmcAxisDataType ecmcAxisBase::parseDataSource(const char *path, int *isBoolean)
     {ECMC_AXIS_DATA_STR_AXIS_ID, ECMC_AXIS_DATA_AXIS_ID, 0},
     {ECMC_AXIS_DATA_STR_POS_SET, ECMC_AXIS_DATA_POS_SET, 0},
     {ECMC_AXIS_DATA_STR_POS_ACT, ECMC_AXIS_DATA_POS_ACT, 0},
+    {ECMC_AXIS_DATA_STR_CNTRL_ERROR, ECMC_AXIS_DATA_CNTRL_ERROR, 0},
     {ECMC_AXIS_DATA_STR_POS_TARGET, ECMC_AXIS_DATA_POS_TARGET, 0},
     {ECMC_AXIS_DATA_STR_POS_ERROR, ECMC_AXIS_DATA_POS_ERROR, 0},
     {ECMC_AXIS_DATA_STR_POS_RAW, ECMC_AXIS_DATA_POS_RAW, 0},
@@ -5292,6 +5293,14 @@ std::shared_ptr<ecmcDataAccess> ecmcAxisBase::getDataSource(const char *path) {
     if (axisId >= ECMC_MAX_AXES) return nullptr;
   }
   if (*index != '.' || axisId != data_.status_.axisId) return nullptr;
+  // Reuse the scalar descriptors for the packed words published by asyn.
+  ecmcAsynDataItem *word = nullptr;
+  if (strcmp(index+1, ECMC_ASYN_AX_STATUS_NAME) == 0) {
+    word = data_.axAsynParams_[ECMC_ASYN_AX_STATUS_ID];
+  } else if (strcmp(index+1, ECMC_ASYN_AX_CONTROL_BIN_NAME) == 0) {
+    word = data_.axAsynParams_[ECMC_ASYN_AX_CONTROL_BIN_ID];
+  }
+  if (word) return word->getDataAccess();
   int boolean = 0;
   const auto source = parseDataSource(path, &boolean);
   if (source == ECMC_AXIS_DATA_NONE) return nullptr;

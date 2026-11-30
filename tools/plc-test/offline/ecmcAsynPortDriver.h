@@ -12,6 +12,7 @@ enum asynParamType {
   asynParamFloat64Array, asynParamInt32, asynParamUInt32Digital,
   asynParamFloat64, asynParamInt64, asynParamInt8Array
 };
+struct ecmcDataAccess;
 class ecmcAsynDataItem {
  public:
   uint8_t *data = nullptr;
@@ -19,6 +20,7 @@ class ecmcAsynDataItem {
   bool writable = false;
   int rtCalls = 0, sampleCycles = 1, rtPublications = 0;
   uint64_t lastRTValue = 0;
+  std::shared_ptr<ecmcDataAccess> getDataAccess() { return {}; }
   void setEcmcDataPointer(uint8_t *value, size_t size) { data = value; bytes = size; }
   void setAllowWriteToEcmc(bool value) { writable = value; }
   void setEcmcDataSize(size_t size) { bytes = size; }

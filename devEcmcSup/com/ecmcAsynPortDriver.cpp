@@ -2485,6 +2485,14 @@ int ecmcWriteParam(const char *paramName, const char *value) {
     return asynError;
   }
 
+  // IOC shell calls the data item directly, outside asyn's queued callbacks.
+  // Parse first, then take the same port lock held by the cyclic sampler.
+  const auto write = [](auto operation) {
+    if (ecmcAsynPortObj->lock() != asynSuccess) return asynError;
+    const auto unlock = [](ecmcAsynPortDriver *port) { port->unlock(); };
+    const std::unique_ptr<ecmcAsynPortDriver, decltype(unlock)> guard(ecmcAsynPortObj, unlock);
+    return operation();
+  };
   asynStatus status = asynError;
 
   switch (param->getAsynParameterType()) {
@@ -2496,7 +2504,7 @@ int ecmcWriteParam(const char *paramName, const char *value) {
              paramName);
       return asynError;
     }
-    status = param->writeInt32(parsed);
+    status = write([&] { return param->writeInt32(parsed); });
     break;
   }
 
@@ -2508,7 +2516,7 @@ int ecmcWriteParam(const char *paramName, const char *value) {
              paramName);
       return asynError;
     }
-    status = param->writeUInt32Digital(parsed, 0xffffffff);
+    status = write([&] { return param->writeUInt32Digital(parsed, 0xffffffff); });
     break;
   }
 
@@ -2520,7 +2528,7 @@ int ecmcWriteParam(const char *paramName, const char *value) {
              paramName);
       return asynError;
     }
-    status = param->writeFloat64(parsed);
+    status = write([&] { return param->writeFloat64(parsed); });
     break;
   }
 
@@ -2533,7 +2541,7 @@ int ecmcWriteParam(const char *paramName, const char *value) {
              paramName);
       return asynError;
     }
-    status = param->writeInt64(parsed);
+    status = write([&] { return param->writeInt64(parsed); });
     break;
   }
 #endif // ECMC_ASYN_ASYNPARAMINT64

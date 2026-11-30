@@ -117,6 +117,7 @@ int ecmcPLCMain::createPLC(int plcIndex, int skipCycles) {
     return setErrorID(__FILE__, __FUNCTION__, __LINE__, errorCode);
   }
 
+  if (plcIndex < ECMC_MAX_PLCS) rebuildStandalonePlcList();
   return 0;
 }
 
@@ -203,14 +204,22 @@ int ecmcPLCMain::validate() {
   return validateDataInputs();
 }
 
+void ecmcPLCMain::rebuildStandalonePlcList() {
+  standalonePlcCount_ = 0;
+  for (int plcIndex = 0; plcIndex < ECMC_MAX_PLCS; ++plcIndex) {
+    if (plcs_[plcIndex]) standalonePlcIds_[standalonePlcCount_++] = plcIndex;
+  }
+}
+
 int ecmcPLCMain::execute(bool ecOK) {
   // refresh ec<id>.masterstatus
   if (ecStatus_) {
     ecStatus_->setData((double)ecOK);
   }
 
-  // ONLY EXECUTE NORMAL PLCS (AXIS PLCs are executed from main thread)
-  for (int plcIndex = 0; plcIndex < ECMC_MAX_PLCS; plcIndex++) {
+  // The list is built during configuration. Axis PLCs run separately.
+  for (int i = 0; i < standalonePlcCount_; ++i) {
+    const int plcIndex = standalonePlcIds_[i];
     ecmcPLCTask * const plc = plcs_[plcIndex];
     if (plc == NULL) {
       continue;
@@ -498,6 +507,7 @@ int ecmcPLCMain::deletePLC(int plcIndex) {
   delete plcs_[plcIndex];
   plcs_[plcIndex] = NULL;
   plcStartAfterEpics_[plcIndex] = 0;
+  if (plcIndex < ECMC_MAX_PLCS) rebuildStandalonePlcList();
   return 0;
 }
 
@@ -573,7 +583,7 @@ int ecmcPLCMain::parseExpr(int plcIndex, const char *exprStr) {
   return 0;
 }
 
-int ecmcPLCMain::findGlobalDataIF(char *varName, ecmcPLCDataIF **outDataIF) {
+int ecmcPLCMain::findGlobalDataIF(const char *varName, ecmcPLCDataIF **outDataIF) {
   for (int i = 0; i < globalVariableCount_; i++) {
     if (globalDataArray_[i]) {
       int n = strcmp(varName, globalDataArray_[i]->getVarName());
@@ -585,6 +595,38 @@ int ecmcPLCMain::findGlobalDataIF(char *varName, ecmcPLCDataIF **outDataIF) {
     }
   }
   return 0;
+}
+
+std::shared_ptr<ecmcDataAccess> ecmcPLCMain::getSamplerDataSource(const char *name) {
+  // Resolve through the live PLC objects. The asyn registry can retain
+  // entries whose backing variable was removed during reconfiguration.
+  ecmcPLCDataIF *variable = nullptr;
+  findGlobalDataIF(name, &variable);
+  if (!variable) {
+    const char *index = name;
+    int offset = 0;
+    int limit = ECMC_MAX_PLCS;
+    if (strncmp(index, "plc", 3) == 0) {
+      index += 3;
+    } else if (strncmp(index, "ax", 2) == 0) {
+      index += 2;
+      offset = ECMC_MAX_PLCS;
+      limit = ECMC_MAX_AXES;
+    } else {
+      return {};
+    }
+    if (*index < '0' || *index > '9') return {};
+    int producer = 0;
+    while (*index >= '0' && *index <= '9') {
+      producer = producer * 10 + (*index++ - '0');
+      if (producer >= limit) return {};
+    }
+    auto *task = plcs_[offset + producer];
+    if (*index != '.' || !task) return {};
+    variable = task->findBindingVariable(index + 1);
+  }
+  auto *item = variable ? variable->getDataItem() : nullptr;
+  return item ? item->getDataAccess() : nullptr;
 }
 
 int ecmcPLCMain::createNewGlobalDataIF(char              *varName,

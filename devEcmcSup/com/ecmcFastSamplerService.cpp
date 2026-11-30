@@ -1,11 +1,14 @@
 #include "ecmcFastSamplerService.h"
 #include "ecmcGlobalsExtern.h"
 #include "ecmcAxisBase.h"
+#include "ecmcAsynPortDriverUtils.h"
+#include "ecmcIoConfig.h"
 #include "asynPortDriver.h"
 #include "epicsThread.h"
 #include "envDefs.h"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -19,9 +22,11 @@ using Core=ecmcSamplerRuntime::Core;
 std::mutex control; // Never acquired by RT.
 bool accepting=false;
 
-// Restrict the first release to direct axis scalars. Do not expose arbitrary
-// registered asyn data (some is asynchronously owned).
-std::shared_ptr<const ecmcDataAccess> resolve(const std::string &name) {
+// Providers must keep their storage live and synchronize writes with the
+// cyclic thread. The main asyn port lock serializes normal EPICS writes.
+std::shared_ptr<const ecmcDataAccess> resolveAxisOrPlc(const std::string &name) {
+  if (name.compare(0,5,"plcs.")==0)
+    return plcs ? plcs->getSamplerDataSource(name.c_str()+5) : nullptr;
   if (name.size()<5 || name.size()>96 || name.compare(0,2,"ax")) return {};
   const auto dot=name.find('.');
   if (dot==std::string::npos || dot<=2 || dot>8) return {};
@@ -31,13 +36,47 @@ std::shared_ptr<const ecmcDataAccess> resolve(const std::string &name) {
     axis=axis*10+unsigned(name[i]-'0');
     if (axis>=ECMC_MAX_AXES) return {};
   }
-  const auto field=name.substr(dot+1);
-  const char *allowed[]={"enc.actpos","traj.setpos","enc.actvel","traj.setvel",
-      "cntrl.output","traj.targetpos","error","counter","traj.command","traj.cmddata"};
-  if (std::none_of(std::begin(allowed),std::end(allowed),
-                   [&](const char *v){return field==v;})) return {};
   if (!axis || !axes[axis]) return {};
-  return axes[axis]->getDataSource(name.c_str());
+  auto source=axes[axis]->getDataSource(name.c_str());
+  // External positions also have non-cyclic setters.
+  if (source && (source->selector==ECMC_AXIS_DATA_POS_SET_EXTERNAL ||
+                 source->selector==ECMC_AXIS_DATA_POS_ACT_EXTERNAL)) return {};
+  return source;
+}
+bool resolve(const std::string &name, ecmcSamplerRuntime::Sampler::Binding &binding) {
+  if (name.compare(0,2,"ec")==0 && name.find(".s")!=std::string::npos) {
+    int master=-1, slave=-1, bit=-1;
+    char alias[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
+    std::string path=name;
+    std::shared_ptr<ecmcDataAccess> access;
+    if (parseEcPath(path.data(), &master, &slave, alias, &bit) || master<0 || slave<0 ||
+        ecmcResolveIoEntry(master, slave, alias, access, true)) return false;
+    binding.access=std::move(access);
+    if (bit>=0) {
+      binding.mode=ecmcSamplerRuntime::Sampler::Bit;
+      binding.bit=static_cast<unsigned>(bit);
+    }
+    return true;
+  }
+  if (name.compare(0,2,"ax")==0) {
+    const auto field=name.find('.');
+    const auto separator=name.rfind('.');
+    if (field!=std::string::npos && separator>field) {
+      const auto word=name.substr(field+1, separator-field-1);
+      if (word==ECMC_ASYN_AX_STATUS_NAME || word==ECMC_ASYN_AX_CONTROL_BIN_NAME) {
+        const char *end=name.data()+name.size();
+        unsigned bit=0;
+        const auto parsed=std::from_chars(name.data()+separator+1, end, bit);
+        if (parsed.ec!=std::errc{} || parsed.ptr!=end || bit>=32) return false;
+        binding.access=resolveAxisOrPlc(name.substr(0,separator));
+        binding.mode=ecmcSamplerRuntime::Sampler::Bit;
+        binding.bit=bit;
+        return static_cast<bool>(binding.access);
+      }
+    }
+  }
+  binding.access=resolveAxisOrPlc(name);
+  return static_cast<bool>(binding.access);
 }
 
 class Port final: public asynPortDriver {
@@ -81,6 +120,15 @@ public:
   }
   asynStatus writeInt32(asynUser *u,epicsInt32 value) override {
     if (!u) return asynError;
+    if (u->reason==cmd_ && value==1) {
+      // Lock in the same order as a mode change on the main asyn port.
+      // Only Start needs to inspect live provider metadata.
+      auto *mainPort=asynPort;
+      if (!mainPort || mainPort->lock()!=asynSuccess) return asynError;
+      const auto unlock=[](ecmcAsynPortDriver *port) { port->unlock(); };
+      const std::unique_ptr<ecmcAsynPortDriver, decltype(unlock)> guard(mainPort, unlock);
+      return arm();
+    }
     std::lock_guard<std::mutex> lock(control);
     const auto state=ecmcSampler.state();
     if (u->reason==divisor_ || u->reason==samples_) {
@@ -92,16 +140,31 @@ public:
     if (u->reason!=cmd_) return asynError;
     if (value==0) { ecmcSampler.requestStop(); return asynSuccess; }
     if (value==2) return ecmcSampler.release()?asynSuccess:asynError;
-    if (value!=1 || !accepting || state!=Core::Idle) return asynError;
+    return asynError;
+  }
+
+private:
+  asynStatus arm() {
+    std::lock_guard<std::mutex> lock(control);
+    rejectedChannel_=0;
+    if (!accepting || ecmcSampler.state()!=Core::Idle) return asynError;
     ecmcSamplerRuntime::Sampler::Bindings bindings{};
     unsigned channels=0;
     bool gap=false;
-    for (const auto &name:names_) {
+    for (unsigned slot=0; slot<names_.size(); ++slot) {
+      const auto &name=names_[slot];
       if (name.empty()) { gap=true; continue; }
-      if (gap) return asynError;
-      auto source=resolve(name);
-      if (!source) return asynError;
-      bindings[channels++].access=std::move(source);
+      try {
+        if (!gap && resolve(name, bindings[channels]) &&
+            ecmcSamplerRuntime::Sampler::supported(bindings[channels])) {
+          ++channels;
+          continue;
+        }
+      } catch (...) {
+        return asynError;
+      }
+      rejectedChannel_=static_cast<int>(slot+1);
+      return asynError;
     }
     const uint64_t cycles=uint64_t(samplesValue_-1)*divisorValue_+1;
     // Limit active measurement to ten minutes, independent of client lifetime.
@@ -113,6 +176,7 @@ public:
     sessionValue_=sessionValue_==INT32_MAX?1:sessionValue_+1;
     return asynSuccess;
   }
+public:
   asynStatus readInt32(asynUser *u,epicsInt32 *value) override {
     if (!u || !value) return asynError;
     std::lock_guard<std::mutex> lock(control);
@@ -121,7 +185,8 @@ public:
     if (u->reason==state_) *value=ecmcSampler.state();
     else if (u->reason==count_) *value=done?r.samples:0;
     else if (u->reason==session_) *value=sessionValue_;
-    else if (u->reason==invalid_) *value=done && r.state==Core::Invalid?int(r.invalidChannel+1):0;
+    else if (u->reason==invalid_)
+      *value=done && r.state==Core::Invalid ? int(r.invalidChannel+1) : rejectedChannel_;
     else if (u->reason==samples_) *value=samplesValue_;
     else if (u->reason==divisor_) *value=divisorValue_;
     else return asynError;
@@ -157,6 +222,7 @@ private:
   std::array<int,Core::MaxChannels> source_{},data_{};
   std::array<std::string,Core::MaxChannels> names_{};
   int divisorValue_=1,samplesValue_=1000,sessionValue_=0;
+  int rejectedChannel_=0;
   double rateValue_=0.;
 };
 Port *port=nullptr;

@@ -1,19 +1,45 @@
 Release Notes
 ===
+# 11.2.1_RC2
+
+## Fast sampler
+
+* Add finite synchronous capture through the dedicated `ecmcSampler` asyn port. Capture up to 32 channels and 65,536 samples per channel, with a configurable cycle divisor and a 600-second duration limit. Samples are taken after the safety plugin runs. Configuration and waveform readout run outside the cyclic thread. See [fast sampler](docs/fast-sampler.md).
+* Support direct axis scalars, PLC scalars including writable variables, and physical EtherCAT input and output entries. Capture packed axis words through `axN.status` and `axN.control`. Axis words and integer EtherCAT entries accept a zero-based bit suffix, such as `ax5.status.3` for busy.
+* Report the one-based source slot when the IOC rejects a source at Start or a source becomes invalid during capture. Export the sampler capability only after the asyn port is created successfully.
+* Serialize IOC-shell `ecmcWriteParam` writes with the cyclic thread using the existing main asyn port lock.
+
+## PLC and startup
+
+* Increase the standalone PLC limit from 16 to 32. The cyclic loop visits only configured PLCs, in ascending ID order. Runtime PLC enable and disable remain available.
+* Move the internal axis PLC index offset from 16 to 32. Axis-specific commands continue to accept the axis ID. Integrations that use raw numeric axis PLC indices must update those indices.
+* Release ordinary plugins and C++ logic with the PLCs after common startup stabilization. Axis motion and position compare still wait for their per-axis startup checks. Motion sequences and PVT wait for all required axes. Retain the existing DS402 fault readiness and reset behavior.
+
 # 11.2.1_RC1
 
 ## PLC and motor records
 
 * Add read-only PLC variables `axN.mr.off` for the motor record's `.OFF` in engineering units, `axN.mr.dir` for `.DIR` (0 = normal, 1 = inverted), and `axN.mr.loaded` (1 once the motor record is bound to the axis). All three default to 0 before binding and on axes without a motor record. PLC reads use a lock-free per-axis cache.
 
-## EPICS
+* Expose compiled PLC source and registered variable names on the RTLogger port. Add on-demand snapshots of up to 32 registered values per request, with an IOC-wide limit of one diagnostic request per second. See [PLC metadata diagnostics](documentation/plc-metadata-diagnostics.md).
 
-* Mitigate some PVXS warnings.
+## EtherCAT, simulation, and startup
+
 * Continue publishing EtherCAT timing PVs on the RTLogger port without making
   IOC startup or motion readiness wait for diagnostic publication.
 * Start DC timing reads after required slaves reach OP and PDO working
   counters stabilize. Report blocking slave positions and incomplete PDO
   domains when EtherCAT startup times out.
+
+* Add `EcGetSlaveSdoReadSupport(slave)` to check whether EtherLab discovered any SDOs before attempting optional startup reads. Skip CoE timing reads when no SDOs were discovered and retain direct ESC distributed-clock register discovery.
+* Add scalar and array asynchronous SDO support to simulated slaves. Existing SDO records can use a zero-initialized per-device object dictionary with immediate transfers. See [simulation I/O](documentation/simulation-io.md).
+* Release axis and standalone PLC execution after common IOC and bus stabilization. Allow initialized axes with latched operational faults to complete their motor-record startup handshake. See [IOC startup gate](documentation/ioc-startup-gate.md).
+
+## EPICS and diagnostics
+
+* Mitigate some PVXS warnings.
+* Reduce realtime diagnostic overhead by moving selected axis log formatting to the logger worker and reducing repeated diagnostic work in the cyclic path.
+* Make `ecmcDumpMotionState` capture a bounded scalar snapshot per axis during startup and runtime. Keep the full object graph available in configuration mode. Format and write the YAML after releasing the realtime mutex. See [motion object state dump](documentation/motion-object-state-dump.md).
 
 # 11.2.0
 
@@ -31,10 +57,9 @@ Release Notes
 
 ## EtherCAT, simulation, and startup
 
-* Add `Cfg.EcGetSlaveSdoReadSupport(slave)` for conservatively gating optional startup SDO reads. It reports whether EtherLab discovered any SDOs; it does not claim authoritative CoE capability. Skip CoE-based `0x1C32/0x1C33` timing discovery when none were discovered, while retaining direct ESC distributed-clock register discovery.
 * Add a memory-backed simulation I/O backend behind the same motion-link interface as EtherCAT. Expose typed simulation PVs for external device models and allow motion links to resolve data items configured later in startup. See [simulation I/O](documentation/simulation-io.md).
 * Support byte-aligned `Cfg.EcAddDataDT` views within one simulated PDO entry. Reads and writes share the parent entry's storage. Bit-offset and cross-entry mappings remain unsupported.
-* Create scalar and array async SDO PV interfaces in simulation. Read and write commands complete immediately against zero-initialized, per-device object-dictionary memory.
+* Accept scalar and array async SDO registration as no-ops in simulation. Simulation does not create async SDO objects or perform transfers.
 * Add queued scalar SDO transfers and startup autosave restore support, improve restore ordering and readiness checks, and allow startup to abort if configured SDO restore fails. Add startup SDO string reads.
 * Add encoder relay power control, readiness checks, selectable feedback modes, and handover to a backup encoder. See [encoder power](documentation/encoder-power.md).
 * Correct IOC realtime status publication when realtime startup is deferred until after EPICS initialization.

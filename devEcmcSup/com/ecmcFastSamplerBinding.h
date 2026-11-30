@@ -52,7 +52,6 @@ public:
     return true;
   }
 
-private:
   static bool supported(const Binding &b) {
     const auto *a=b.access.get();
     if (!a || !a->data || a->numberReader || a->customValidity ||
@@ -76,6 +75,7 @@ private:
       default: return false; // No implicit lossy 64-bit integer conversion.
     }
   }
+private:
   static bool read(const void *context, double &out) noexcept {
     const auto &b=*static_cast<const Binding *>(context);
     const auto *a=b.access.get(); // no refcount operation

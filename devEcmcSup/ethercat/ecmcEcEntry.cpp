@@ -11,6 +11,7 @@
 \*************************************************************************/
 
 #include "ecmcEcEntry.h"
+#include "ecmcEcData.h"
 #include <stdlib.h>
 #include <typeinfo>
 #include "ecmcErrorsList.h"
@@ -1049,7 +1050,27 @@ std::shared_ptr<ecmcDataAccess> ecmcEcEntry::getDataAccess() {
 
 std::shared_ptr<ecmcDataAccess> ecmcEcEntry::getDirectDataAccess() {
   if (!dataAccess_) dataAccess_ = std::make_shared<ecmcDataAccess>();
-  auto &access = *dataAccess_;
+  describeDirectDataAccess(*dataAccess_);
+  return dataAccess_;
+}
+
+std::shared_ptr<ecmcDataAccess> ecmcEcEntry::getSamplerDataAccess() {
+  // Ordinary input and output entries share the main asyn port lock.
+  if ((direction_ != EC_DIR_INPUT && direction_ != EC_DIR_OUTPUT) || sim_ ||
+      (typeid(*this) != typeid(ecmcEcEntry) && typeid(*this) != typeid(ecmcEcData)))
+    return {};
+  auto access = std::make_shared<ecmcDataAccess>();
+  describeDirectDataAccess(*access);
+  access->writable = false;
+  access->publish = nullptr;
+  access->publishContext = nullptr;
+  // Small unsigned EtherCAT bit fields use the same word buffer as U8.
+  if (access->type >= ECMC_EC_B1 && access->type <= ECMC_EC_B4)
+    access->type = ECMC_EC_U8;
+  return access;
+}
+
+void ecmcEcEntry::describeDirectDataAccess(ecmcDataAccess &access) {
   access.identity = this;
   access.data = reinterpret_cast<uint8_t *>(&buffer_);
   access.type = dataType_;
@@ -1065,5 +1086,4 @@ std::shared_ptr<ecmcDataAccess> ecmcEcEntry::getDirectDataAccess() {
   access.publish = [](void *context) {
     return static_cast<ecmcEcEntry *>(context)->updateAsyn(0);
   };
-  return dataAccess_;
 }

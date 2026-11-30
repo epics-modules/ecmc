@@ -35,7 +35,12 @@ stubs = r'''
 #include <cctype>
 #include <vector>
 void ecmcRtLoggerLogError(const char *, ...) {}
-struct Task {
+int allowCallbackEpicsState = 1;
+std::vector<int> dispatched;
+struct ecmcPLCTask {
+  int id = -1;
+  void execute(bool) { dispatched.push_back(id); }
+  int getFirstScanDone() { return 1; }
   std::string code;
   int calls = 0, failAt = 0;
   bool hasDataBindings() const { return false; }
@@ -44,11 +49,14 @@ struct Task {
     code += line; return 0;
   }
 };
-struct Enable {
+using Task = ecmcPLCTask;
+struct ecmcPLCDataIF {
+  double getData() const { return value; }
   double value = 0; int updates = 0;
   void setData(double v) { value = v; }
   void updateAsyn(int) { ++updates; }
 };
+using Enable = ecmcPLCDataIF;
 '''
 cls = r'''
 class ecmcPLCMain {
@@ -57,7 +65,16 @@ public:
   Enable enable;
   Task *plcs_[ECMC_MAX_PLCS + ECMC_MAX_AXES] = {};
   Enable *plcEnable_[ECMC_MAX_PLCS + ECMC_MAX_AXES] = {};
+  int standalonePlcIds_[ECMC_MAX_PLCS] = {};
+  int standalonePlcCount_ = 0;
+  ecmcPLCDataIF *ecStatus_ = nullptr;
+  ecmcPLCDataIF *plcFirstScan_[ECMC_MAX_PLCS + ECMC_MAX_AXES] = {};
+  int plcStartAfterEpics_[ECMC_MAX_PLCS + ECMC_MAX_AXES] = {};
+  int globalVariableCount_ = 0;
+  ecmcPLCDataIF *globalDataArray_[1] = {};
   ecmcPLCMain() { plcs_[0] = &task; plcEnable_[0] = &enable; }
+  void rebuildStandalonePlcList();
+  int execute(bool);
   int setErrorID(const char *, const char *, int, int code) { return code; }
   int loadPLCFile(int plcIndex, char *fileName);
   int appendExprLine(int plcIndex, const char *expr);
@@ -69,6 +86,7 @@ public:
 };
 '''
 implementation = ''.join(method(signature) for signature in (
+    'void ecmcPLCMain::rebuildStandalonePlcList(', 'int ecmcPLCMain::execute(bool',
     'int ecmcPLCMain::loadPLCFile(', 'int ecmcPLCMain::appendExprLine(',
     'int ecmcPLCMain::setEnable(', 'void ecmcPLCMain::trimInplace(',
     'bool ecmcPLCMain::isExpandableBase(',
@@ -78,6 +96,45 @@ implementation = ''.join(method(signature) for signature in (
 tests = r'''
 int main(int argc, char **argv) {
   assert(argc == 2);
+  static_assert(ECMC_MAX_PLCS == 32);
+  ecmcPLCMain dispatch;
+  dispatch.plcs_[0] = nullptr;
+  dispatch.rebuildStandalonePlcList();
+  dispatch.execute(true);
+  assert(dispatched.empty());
+  Task low, high, axis;
+  low.id = 2;
+  high.id = 31;
+  axis.id = ECMC_MAX_PLCS;
+  Enable lowEnable, highEnable;
+  lowEnable.value = 1;
+  highEnable.value = 1;
+  dispatch.plcs_[31] = &high;
+  dispatch.plcEnable_[31] = &highEnable;
+  dispatch.plcs_[2] = &low;
+  dispatch.plcEnable_[2] = &lowEnable;
+  dispatch.plcs_[ECMC_MAX_PLCS] = &axis;
+  dispatch.rebuildStandalonePlcList();
+  assert(dispatch.standalonePlcCount_ == 2);
+  dispatch.execute(true);
+  assert((dispatched == std::vector<int>{2, 31}));
+  dispatched.clear();
+  highEnable.value = 0;
+  dispatch.execute(true);
+  assert((dispatched == std::vector<int>{2}));
+  dispatched.clear();
+  highEnable.value = 1;
+  dispatch.plcStartAfterEpics_[31] = 1;
+  allowCallbackEpicsState = 0;
+  dispatch.execute(true);
+  assert((dispatched == std::vector<int>{2}));
+  dispatched.clear();
+  allowCallbackEpicsState = 1;
+  dispatch.plcs_[2] = nullptr;
+  dispatch.rebuildStandalonePlcList();
+  dispatch.execute(true);
+  assert((dispatched == std::vector<int>{31}));
+
   std::string filename = std::string(argv[1]) + "/code.plc";
   auto load = [&](ecmcPLCMain &plc, int index = 0) {
     return plc.loadPLCFile(index, &filename[0]);

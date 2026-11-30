@@ -110,14 +110,14 @@ void ecmcClearSimulations() {
 }
 
 int ecmcResolveIoEntry(int master, int slave, const char *name,
-                       std::shared_ptr<ecmcDataAccess> &access) {
+                       std::shared_ptr<ecmcDataAccess> &access, bool forSampling) {
   access.reset();
   if (!name) return ERROR_MAIN_EC_ENTRY_NULL;
   if (auto *simulation = ecmcFindSimulation(master)) {
     if (!simulation->findDevice(slave)) return ERROR_MAIN_EC_SLAVE_NULL;
     auto *entry = simulation->findEntry(slave, name);
     if (!entry) return ERROR_MAIN_EC_ENTRY_NULL;
-    access = entry->access;
+    if (!forSampling) access = entry->access;
   } else {
     if (!ec) return ERROR_MAIN_EC_NOT_INITIALIZED;
     if (master != ec->getMasterIndex()) return ERROR_MAIN_EC_INDEX_OUT_OF_RANGE;
@@ -126,8 +126,12 @@ int ecmcResolveIoEntry(int master, int slave, const char *name,
     auto *entry = device->findEntry(std::string(name));
     if (!entry) return ERROR_MAIN_EC_ENTRY_NULL;
     try {
-      access = entry->getDataAccess();
-      if (access) ecmcBindEthercatTiming(*ec, *device, *access);
+      if (forSampling) {
+        access = entry->getSamplerDataAccess();
+      } else {
+        access = entry->getDataAccess();
+        if (access) ecmcBindEthercatTiming(*ec, *device, *access);
+      }
     }
     catch (...) { return ERROR_EC_ENTRY_LINK_FAILED; }
   }
