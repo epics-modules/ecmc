@@ -23,7 +23,8 @@ std::mutex control; // Never acquired by RT.
 bool accepting=false;
 
 // Providers must keep their storage live and synchronize writes with the
-// cyclic thread. The main asyn port lock serializes normal EPICS writes.
+// cyclic thread. The main asyn port lock serializes normal EPICS writes
+// with cyclic value sampling, not sampler source resolution.
 std::shared_ptr<const ecmcDataAccess> resolveAxisOrPlc(const std::string &name) {
   if (name.compare(0,5,"plcs.")==0)
     return plcs ? plcs->getSamplerDataSource(name.c_str()+5) : nullptr;
@@ -120,15 +121,10 @@ public:
   }
   asynStatus writeInt32(asynUser *u,epicsInt32 value) override {
     if (!u) return asynError;
-    if (u->reason==cmd_ && value==1) {
-      // Lock in the same order as a mode change on the main asyn port.
-      // Only Start needs to inspect live provider metadata.
-      auto *mainPort=asynPort;
-      if (!mainPort || mainPort->lock()!=asynSuccess) return asynError;
-      const auto unlock=[](ecmcAsynPortDriver *port) { port->unlock(); };
-      const std::unique_ptr<ecmcAsynPortDriver, decltype(unlock)> guard(mainPort, unlock);
-      return arm();
-    }
+    // Source metadata is stable during runtime. arm() holds the non-RT
+    // control mutex, which also serializes runtime close before teardown.
+    // Never acquire the main asyn port lock from the sampler.
+    if (u->reason==cmd_ && value==1) return arm();
     std::lock_guard<std::mutex> lock(control);
     const auto state=ecmcSampler.state();
     if (u->reason==divisor_ || u->reason==samples_) {
