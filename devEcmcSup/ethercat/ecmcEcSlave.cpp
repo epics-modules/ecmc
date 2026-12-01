@@ -345,9 +345,11 @@ int ecmcEcSlave::checkConfigState(void) {
   statusWord_ = statusWord_ + (entryCounter_ << 16);
 
   if (statusWord_ != statusWordOld_) {
-    slaveAsynParams_[ECMC_ASYN_EC_SLAVE_PAR_STATUS_ID]->refreshParamRT(1);
+    // Asyn can defer RT updates during startup. Retry until it accepts the status.
+    if (slaveAsynParams_[ECMC_ASYN_EC_SLAVE_PAR_STATUS_ID]->refreshParamRT(1) == 0) {
+      statusWordOld_ = statusWord_;
+    }
   }
-  statusWordOld_ = statusWord_;
 
   if (slaveState_.al_state != slaveStateOld_.al_state) {
     ECMC_RT_LOGINFO5("%s/%s:%d: INFO: Slave position: %d. State 0x%x.\n",
