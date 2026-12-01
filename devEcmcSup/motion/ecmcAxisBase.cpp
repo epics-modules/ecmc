@@ -783,8 +783,9 @@ void ecmcAxisBase::postExecute(bool masterOK) {
 
   if(memcmp(&mrCmdsOld_,&mrCmds_, sizeof(mrCmdsOld_)) !=0) {
     data_.axAsynParams_[ECMC_ASYN_AX_MR_CMD_ID]->refreshParamRT(1);
+    // The previous snapshot is already identical on unchanged cycles.
+    memcpy(&mrCmdsOld_,&mrCmds_, sizeof(mrCmdsOld_));
   }
-  memcpy(&mrCmdsOld_,&mrCmds_, sizeof(mrCmdsOld_));
   
   // Update status entry if linked
   if (statusOutputEntry_ && statusOutputEntry_->data) {
