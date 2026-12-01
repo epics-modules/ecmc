@@ -149,6 +149,9 @@ void ecmcPLCDataIF::initVars() {
   sampleRateMs_      = 0;
   axisHasController_ = 0;
   axisDoubleRead_    = nullptr;
+  axisIntRead_       = nullptr;
+  axisInt64Read_     = nullptr;
+  axisUint32Read_    = nullptr;
 }
 
 double& ecmcPLCDataIF::getDataRef() {
@@ -375,6 +378,9 @@ int ecmcPLCDataIF::writeDs() {
 
 void ecmcPLCDataIF::bindAxisDoubleRead() {
   axisDoubleRead_ = nullptr;
+  axisIntRead_ = nullptr;
+  axisInt64Read_ = nullptr;
+  axisUint32Read_ = nullptr;
   if (!axis_) return;
   const auto * const status = axis_->getAxisStatusDataPtr();
   if (!status) return;
@@ -411,6 +417,27 @@ void ecmcPLCDataIF::bindAxisDoubleRead() {
     case ECMC_AXIS_DATA_POS_ACT_EXTERNAL:
       axisDoubleRead_ = &status->externalEncoderPosition;
       break;
+    case ECMC_AXIS_DATA_AXIS_ID:
+      axisIntRead_ = &status->axisId;
+      break;
+    case ECMC_AXIS_DATA_ERROR:
+      axisIntRead_ = &status->errorCode;
+      break;
+    case ECMC_AXIS_DATA_COMMAND:
+      axisIntRead_ = &status->command;
+      break;
+    case ECMC_AXIS_DATA_CMD_DATA:
+      axisIntRead_ = &status->cmdData;
+      break;
+    case ECMC_AXIS_DATA_POS_RAW:
+      axisInt64Read_ = &status->currentPositionActualRaw;
+      break;
+    case ECMC_AXIS_DATA_VEL_SET_RAW:
+      axisInt64Read_ = &status->currentVelocitySetpointRaw;
+      break;
+    case ECMC_AXIS_DATA_CYCLE_COUNTER:
+      axisUint32Read_ = &status->cycleCounter;
+      break;
     default:
       break;
   }
@@ -421,6 +448,18 @@ int ecmcPLCDataIF::readAxis() {
   if (!axis_->getTraj()) return ERROR_PLC_TRAJ_NULL;
   if (axisDoubleRead_) {
     data_ = *axisDoubleRead_;
+    return 0;
+  }
+  if (axisIntRead_) {
+    data_ = static_cast<double>(*axisIntRead_);
+    return 0;
+  }
+  if (axisInt64Read_) {
+    data_ = static_cast<double>(*axisInt64Read_);
+    return 0;
+  }
+  if (axisUint32Read_) {
+    data_ = static_cast<double>(*axisUint32Read_);
     return 0;
   }
   int error = axis_->readDataSource(dataSourceAxis_, &data_);

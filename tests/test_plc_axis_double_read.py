@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test direct PLC double reads against the legacy sampling path."""
+"""Test direct PLC scalar reads against the legacy sampling path."""
 from pathlib import Path
 import os
 import subprocess
@@ -20,9 +20,16 @@ fixture=r'''
 #include <cstring>
 #include <limits>
 #include <initializer_list>
-enum ecmcAxisDataType { ECMC_AXIS_DATA_POS_SET, ECMC_AXIS_DATA_POS_ACT, ECMC_AXIS_DATA_CNTRL_ERROR, ECMC_AXIS_DATA_POS_TARGET, ECMC_AXIS_DATA_CNTRL_OUT, ECMC_AXIS_DATA_VEL_SET, ECMC_AXIS_DATA_VEL_ACT, ECMC_AXIS_DATA_VEL_SET_FF_RAW, ECMC_AXIS_DATA_POS_SET_EXTERNAL, ECMC_AXIS_DATA_POS_ACT_EXTERNAL, OTHER };
+enum ecmcAxisDataType { ECMC_AXIS_DATA_POS_SET, ECMC_AXIS_DATA_POS_ACT, ECMC_AXIS_DATA_CNTRL_ERROR, ECMC_AXIS_DATA_POS_TARGET, ECMC_AXIS_DATA_CNTRL_OUT, ECMC_AXIS_DATA_VEL_SET, ECMC_AXIS_DATA_VEL_ACT, ECMC_AXIS_DATA_VEL_SET_FF_RAW, ECMC_AXIS_DATA_POS_SET_EXTERNAL, ECMC_AXIS_DATA_POS_ACT_EXTERNAL, ECMC_AXIS_DATA_AXIS_ID, ECMC_AXIS_DATA_ERROR, ECMC_AXIS_DATA_COMMAND, ECMC_AXIS_DATA_CMD_DATA, ECMC_AXIS_DATA_POS_RAW, ECMC_AXIS_DATA_VEL_SET_RAW, ECMC_AXIS_DATA_CYCLE_COUNTER, OTHER };
 enum { ERROR_PLC_AXIS_NULL=1, ERROR_PLC_TRAJ_NULL=2, ERROR_PLC_AXIS_DATA_TYPE_ERROR=3 };
 struct Status {
+  int axisId=0;
+  int errorCode=0;
+  int command=0;
+  int cmdData=0;
+  int64_t currentPositionActualRaw=0;
+  int64_t currentVelocitySetpointRaw=0;
+  uint32_t cycleCounter=0;
   double currentPositionSetpoint=0;
   double currentPositionActual=0;
   double cntrlError=0;
@@ -53,6 +60,13 @@ struct Axis {
       case ECMC_AXIS_DATA_VEL_SET_FF_RAW: *value=status.currentvelocityFFRaw; return 0;
       case ECMC_AXIS_DATA_POS_SET_EXTERNAL: *value=status.externalTrajectoryPosition; return 0;
       case ECMC_AXIS_DATA_POS_ACT_EXTERNAL: *value=status.externalEncoderPosition; return 0;
+      case ECMC_AXIS_DATA_AXIS_ID: *value=static_cast<double>(status.axisId); return 0;
+      case ECMC_AXIS_DATA_ERROR: *value=static_cast<double>(status.errorCode); return 0;
+      case ECMC_AXIS_DATA_COMMAND: *value=static_cast<double>(status.command); return 0;
+      case ECMC_AXIS_DATA_CMD_DATA: *value=static_cast<double>(status.cmdData); return 0;
+      case ECMC_AXIS_DATA_POS_RAW: *value=static_cast<double>(status.currentPositionActualRaw); return 0;
+      case ECMC_AXIS_DATA_VEL_SET_RAW: *value=static_cast<double>(status.currentVelocitySetpointRaw); return 0;
+      case ECMC_AXIS_DATA_CYCLE_COUNTER: *value=static_cast<double>(status.cycleCounter); return 0;
       default: *value=42.5; return 0;
     }
   }
@@ -62,6 +76,9 @@ struct ecmcPLCDataIF {
   ecmcAxisDataType dataSourceAxis_;
   double data_=0;
   const double *axisDoubleRead_=nullptr;
+  const int *axisIntRead_=nullptr;
+  const int64_t *axisInt64Read_=nullptr;
+  const uint32_t *axisUint32Read_=nullptr;
   void bindAxisDoubleRead();
   int readAxis();
   int legacyReadAxis();
@@ -109,6 +126,146 @@ int main() {
     a.axis_=nullptr; a.bindAxisDoubleRead();
     assert(!a.axisDoubleRead_ && a.readAxis()==ERROR_PLC_AXIS_NULL);
   }
+  {
+    ecmcPLCDataIF a{&axis,ECMC_AXIS_DATA_AXIS_ID}, b{&axis,ECMC_AXIS_DATA_AXIS_ID};
+    a.bindAxisDoubleRead();
+    assert(a.axisIntRead_==&axis.status.axisId);
+    for (int value : {std::numeric_limits<int>::min(), int(0), int(1), std::numeric_limits<int>::max()}) {
+      axis.status.axisId=value;
+      int calls=axis.genericCalls;
+      assert(a.readAxis()==0 && axis.genericCalls==calls);
+      assert(b.legacyReadAxis()==0);
+      equal(a.data_,b.data_);
+      a.data_=12.5;
+      assert(axis.status.axisId==value);
+      axis.trajectory=false;
+      assert(a.readAxis()==b.legacyReadAxis());
+      axis.trajectory=true;
+    }
+    a.dataSourceAxis_=OTHER; a.bindAxisDoubleRead();
+    assert(!a.axisDoubleRead_ && !a.axisIntRead_ && !a.axisInt64Read_ && !a.axisUint32Read_);
+    assert(a.readAxis()==0 && a.data_==42.5);
+  }
+  {
+    ecmcPLCDataIF a{&axis,ECMC_AXIS_DATA_ERROR}, b{&axis,ECMC_AXIS_DATA_ERROR};
+    a.bindAxisDoubleRead();
+    assert(a.axisIntRead_==&axis.status.errorCode);
+    for (int value : {std::numeric_limits<int>::min(), int(0), int(1), std::numeric_limits<int>::max()}) {
+      axis.status.errorCode=value;
+      int calls=axis.genericCalls;
+      assert(a.readAxis()==0 && axis.genericCalls==calls);
+      assert(b.legacyReadAxis()==0);
+      equal(a.data_,b.data_);
+      a.data_=12.5;
+      assert(axis.status.errorCode==value);
+      axis.trajectory=false;
+      assert(a.readAxis()==b.legacyReadAxis());
+      axis.trajectory=true;
+    }
+    a.dataSourceAxis_=OTHER; a.bindAxisDoubleRead();
+    assert(!a.axisDoubleRead_ && !a.axisIntRead_ && !a.axisInt64Read_ && !a.axisUint32Read_);
+    assert(a.readAxis()==0 && a.data_==42.5);
+  }
+  {
+    ecmcPLCDataIF a{&axis,ECMC_AXIS_DATA_COMMAND}, b{&axis,ECMC_AXIS_DATA_COMMAND};
+    a.bindAxisDoubleRead();
+    assert(a.axisIntRead_==&axis.status.command);
+    for (int value : {std::numeric_limits<int>::min(), int(0), int(1), std::numeric_limits<int>::max()}) {
+      axis.status.command=value;
+      int calls=axis.genericCalls;
+      assert(a.readAxis()==0 && axis.genericCalls==calls);
+      assert(b.legacyReadAxis()==0);
+      equal(a.data_,b.data_);
+      a.data_=12.5;
+      assert(axis.status.command==value);
+      axis.trajectory=false;
+      assert(a.readAxis()==b.legacyReadAxis());
+      axis.trajectory=true;
+    }
+    a.dataSourceAxis_=OTHER; a.bindAxisDoubleRead();
+    assert(!a.axisDoubleRead_ && !a.axisIntRead_ && !a.axisInt64Read_ && !a.axisUint32Read_);
+    assert(a.readAxis()==0 && a.data_==42.5);
+  }
+  {
+    ecmcPLCDataIF a{&axis,ECMC_AXIS_DATA_CMD_DATA}, b{&axis,ECMC_AXIS_DATA_CMD_DATA};
+    a.bindAxisDoubleRead();
+    assert(a.axisIntRead_==&axis.status.cmdData);
+    for (int value : {std::numeric_limits<int>::min(), int(0), int(1), std::numeric_limits<int>::max()}) {
+      axis.status.cmdData=value;
+      int calls=axis.genericCalls;
+      assert(a.readAxis()==0 && axis.genericCalls==calls);
+      assert(b.legacyReadAxis()==0);
+      equal(a.data_,b.data_);
+      a.data_=12.5;
+      assert(axis.status.cmdData==value);
+      axis.trajectory=false;
+      assert(a.readAxis()==b.legacyReadAxis());
+      axis.trajectory=true;
+    }
+    a.dataSourceAxis_=OTHER; a.bindAxisDoubleRead();
+    assert(!a.axisDoubleRead_ && !a.axisIntRead_ && !a.axisInt64Read_ && !a.axisUint32Read_);
+    assert(a.readAxis()==0 && a.data_==42.5);
+  }
+  {
+    ecmcPLCDataIF a{&axis,ECMC_AXIS_DATA_POS_RAW}, b{&axis,ECMC_AXIS_DATA_POS_RAW};
+    a.bindAxisDoubleRead();
+    assert(a.axisInt64Read_==&axis.status.currentPositionActualRaw);
+    for (int64_t value : {std::numeric_limits<int64_t>::min(), int64_t(0), int64_t(1), std::numeric_limits<int64_t>::max()}) {
+      axis.status.currentPositionActualRaw=value;
+      int calls=axis.genericCalls;
+      assert(a.readAxis()==0 && axis.genericCalls==calls);
+      assert(b.legacyReadAxis()==0);
+      equal(a.data_,b.data_);
+      a.data_=12.5;
+      assert(axis.status.currentPositionActualRaw==value);
+      axis.trajectory=false;
+      assert(a.readAxis()==b.legacyReadAxis());
+      axis.trajectory=true;
+    }
+    a.dataSourceAxis_=OTHER; a.bindAxisDoubleRead();
+    assert(!a.axisDoubleRead_ && !a.axisIntRead_ && !a.axisInt64Read_ && !a.axisUint32Read_);
+    assert(a.readAxis()==0 && a.data_==42.5);
+  }
+  {
+    ecmcPLCDataIF a{&axis,ECMC_AXIS_DATA_VEL_SET_RAW}, b{&axis,ECMC_AXIS_DATA_VEL_SET_RAW};
+    a.bindAxisDoubleRead();
+    assert(a.axisInt64Read_==&axis.status.currentVelocitySetpointRaw);
+    for (int64_t value : {std::numeric_limits<int64_t>::min(), int64_t(0), int64_t(1), std::numeric_limits<int64_t>::max()}) {
+      axis.status.currentVelocitySetpointRaw=value;
+      int calls=axis.genericCalls;
+      assert(a.readAxis()==0 && axis.genericCalls==calls);
+      assert(b.legacyReadAxis()==0);
+      equal(a.data_,b.data_);
+      a.data_=12.5;
+      assert(axis.status.currentVelocitySetpointRaw==value);
+      axis.trajectory=false;
+      assert(a.readAxis()==b.legacyReadAxis());
+      axis.trajectory=true;
+    }
+    a.dataSourceAxis_=OTHER; a.bindAxisDoubleRead();
+    assert(!a.axisDoubleRead_ && !a.axisIntRead_ && !a.axisInt64Read_ && !a.axisUint32Read_);
+    assert(a.readAxis()==0 && a.data_==42.5);
+  }
+  {
+    ecmcPLCDataIF a{&axis,ECMC_AXIS_DATA_CYCLE_COUNTER}, b{&axis,ECMC_AXIS_DATA_CYCLE_COUNTER};
+    a.bindAxisDoubleRead();
+    assert(a.axisUint32Read_==&axis.status.cycleCounter);
+    for (uint32_t value : {std::numeric_limits<uint32_t>::min(), uint32_t(0), uint32_t(1), std::numeric_limits<uint32_t>::max()}) {
+      axis.status.cycleCounter=value;
+      int calls=axis.genericCalls;
+      assert(a.readAxis()==0 && axis.genericCalls==calls);
+      assert(b.legacyReadAxis()==0);
+      equal(a.data_,b.data_);
+      a.data_=12.5;
+      assert(axis.status.cycleCounter==value);
+      axis.trajectory=false;
+      assert(a.readAxis()==b.legacyReadAxis());
+      axis.trajectory=true;
+    }
+    a.dataSourceAxis_=OTHER; a.bindAxisDoubleRead();
+    assert(!a.axisDoubleRead_ && !a.axisIntRead_ && !a.axisInt64Read_ && !a.axisUint32Read_);
+    assert(a.readAxis()==0 && a.data_==42.5);
+  }
   // Revalidation clears a previously selected fast path.
   ecmcPLCDataIF a{&axis,ECMC_AXIS_DATA_POS_ACT};
   a.bindAxisDoubleRead(); assert(a.axisDoubleRead_);
@@ -123,4 +280,4 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-O2',
                     '-Wall','-Wextra','-Werror',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-print('PLC direct double read: legacy values, snapshots, validation and fallback passed.')
+print('PLC direct scalar read: legacy values, snapshots, validation and fallback passed.')

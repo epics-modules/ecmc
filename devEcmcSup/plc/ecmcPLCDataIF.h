@@ -125,5 +125,8 @@ private:
   double sampleRateMs_;
   bool axisHasController_;
   const double *axisDoubleRead_;
+  const int *axisIntRead_;
+  const int64_t *axisInt64Read_;
+  const uint32_t *axisUint32Read_;
 };
 #endif  /* ecmcPLCDataIF_H_ */
