@@ -688,8 +688,16 @@ void ecmcAxisBase::postExecute(bool masterOK) {
   statusWord.busy = getBusy();
   encoderPowerIdleSM();
   if (encoderPowerEnablePending_) encoderPowerEnableSM();
-  autoEnableSM();
-  autoDisableSM();
+  // Keep pending motion handling independent of the auto-enable setting.
+  // These guards mirror the state machines' no-op paths; runtime settings
+  // are evaluated each cycle and need no configuration-time cache.
+  if (!encoderPowerEnablePending_ &&
+      (motionStartPending_ || (enableAutoEnable_ && autoEnableRequest_))) {
+    autoEnableSM();
+  }
+  if (enableAutoDisable_ && !(autoDisableAfterS_ < 0)) {
+    autoDisableSM();
+  }
 
   // status wordbit 9 homed
   bool homedtemp = 0;
