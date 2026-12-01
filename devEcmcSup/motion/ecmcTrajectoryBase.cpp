@@ -284,19 +284,19 @@ double ecmcTrajectoryBase::distModulo(double          from,
 }
 
 double ecmcTrajectoryBase::checkModuloPos(double pos) {
-  // check modulo (allowed range 0..data_->control_.moduloRange)
-  double posSetTemp = pos;
-
-  if (data_->control_.moduloRange != 0) {
-    if (posSetTemp >= 0) {
-      posSetTemp = std::fmod(posSetTemp, data_->control_.moduloRange);
-    } else {
-      posSetTemp = std::fmod(posSetTemp, data_->control_.moduloRange) +
-                   data_->control_.moduloRange;
-    }
+  const double range = data_->control_.moduloRange;
+  if (range == 0) {
+    return pos;
   }
-
-  return posSetTemp;
+  // fmod(x, y) is x for nonnegative x already below a positive y.
+  // Retain the legacy path for boundaries, negative positions and NaNs.
+  if (pos >= 0 && pos < range) {
+    return pos;
+  }
+  if (pos >= 0) {
+    return std::fmod(pos, range);
+  }
+  return std::fmod(pos, range) + range;
 }
 
 void ecmcTrajectoryBase::setCurrentPosSet(double posSet) {
