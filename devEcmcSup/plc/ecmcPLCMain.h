@@ -104,6 +104,8 @@ public:
   int          setPluginPointer(ecmcPluginLib *plugin,
                                 int            index);
   int          setShm(ecmcShm shm);
+  // Caller supplies a valid PLC slot (the compact runtime axis list).
+  bool hasPLC(int plcIndex) const { return plcs_[plcIndex] != NULL; }
   int          execute(bool ecOK);
   int          execute(int  plcIndex,
                        bool ecOK);

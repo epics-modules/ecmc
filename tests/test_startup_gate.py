@@ -125,6 +125,8 @@ struct Task {
 };
 struct Plc {
   bool dataInputs = false;
+  bool sparse = false;
+  bool hasPLC(int id) const { return !sparse || id == ECMC_MAX_PLCS + 7; }
   bool hasDataInputProducers() const { return dataInputs; }
   bool hasDataInputProducersForAxis(int id) const { return dataInputs && id == 7; }
   void updateDataInputHealth(int id) { trace.push_back("input-health-" + std::to_string(id)); }
@@ -433,6 +435,17 @@ body = master_identity + initialization + r'''
       assert(startup.axisInitializationReleased && startup.commandsReleased);
       assert(!startupMotionHeld && !startupCommandsHeld);
       expectDispatch(1);
+    } else if (scenario == 16) {
+      // No dispatch for absent PLCs; health still precedes its consumer.
+      plc.sparse = true;
+      tick();
+      expectTrace({"receive", "sequence", "axis-2", "axis-plc-7",
+                   "input-health-7", "axis-7", "axis-11", "pvt", "master-slave",
+                   "plugin", "cpp-logic", "global-plc", "safety", "publish", "send"});
+      assert(plc.axisCalls == 1 && plc.globalCalls == 1);
+      plc.sparse = false;
+      tick();
+      assert(plc.axisCalls == 4 && plc.globalCalls == 2);
     } else if (scenario == 15) {
       // Verification failure/timeout stays held even if later ordinary status
       // appears healthy. Cyclic I/O, safety and publication continue.
@@ -519,8 +532,8 @@ void checkRuntimeObjects() {
 }
 int main() {
   checkRuntimeObjects();
-  for (int scenario = 0; scenario < 16; ++scenario) {
-    startupGateConfigured = scenario != 4 && scenario != 8 && scenario != 9 && scenario != 12 && scenario != 14 && scenario != 15;
+  for (int scenario = 0; scenario < 17; ++scenario) {
+    startupGateConfigured = scenario != 4 && scenario != 8 && scenario != 9 && scenario != 12 && scenario != 14 && scenario != 15 && scenario != 16;
     iocRunning = false;
     iocExitRequested = false;
     commands = 0;
@@ -528,7 +541,7 @@ int main() {
     Rig rig(scenario == 2 || scenario == 3 || scenario == 10 || scenario == 13 ? -1 : 0);
     configuredSimulations.clear();
     if (scenario == 12 || scenario == 13) configuredSimulations.push_back(&rig.simulated);
-    rig.plc.dataInputs = scenario == 9 || scenario == 10;
+    rig.plc.dataInputs = scenario == 9 || scenario == 10 || scenario == 16;
     rig.ethercat.sdosReady = scenario != 14 && scenario != 15;
     rig.run(scenario);
   }

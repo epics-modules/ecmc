@@ -760,7 +760,8 @@ void cyclic_task(void *usr) {
       auto * const axis = runtime.activeAxes[i];
       // PLCs may establish feedback, limits or reset faults needed for axis
       // initialization. Keep motion guards independent of PLC dispatch.
-      if (startup.axisInitializationReleased && plcs) {
+      if (startup.axisInitializationReleased && plcs &&
+          plcs->hasPLC(runtime.activeAxisPlcId[i])) {
         plcs->execute(runtime.activeAxisPlcId[i], ecStat);
       }
       if (axisDataInputsConfigured[i]) {

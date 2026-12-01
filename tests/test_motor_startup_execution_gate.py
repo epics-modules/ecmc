@@ -119,6 +119,7 @@ struct ecmcMasterSlaveStateMachine {
   void execute() { ++calls; }
 };
 struct Producer {
+  bool hasPLC(int) const { return true; }
   void updateDataInputHealth(int) {}
   bool getStartupReady() const { return false; }
   bool isMasterAxis(int) const { return false; }
