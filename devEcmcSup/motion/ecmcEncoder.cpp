@@ -1340,10 +1340,11 @@ double ecmcEncoder::readEntries(bool masterOK) {
       encLocalErrorId_ = errorLocal;
     }
 
-    errorLocal = readHwReady(domainOK_);
-
-    if (errorLocal && !encLocalErrorId_) {
-      encLocalErrorId_ = errorLocal;
+    if (hwReadyBitDefined_ && domainOK_) {
+      errorLocal = readHwReady(domainOK_);
+      if (errorLocal && !encLocalErrorId_) {
+        encLocalErrorId_ = errorLocal;
+      }
     }
 
     errorLocal = readHwActPos(masterOK, domainOK_);
@@ -1352,16 +1353,18 @@ double ecmcEncoder::readEntries(bool masterOK) {
       encLocalErrorId_ = errorLocal;
     }
 
-    errorLocal = readHwLatch(domainOK_);
-
-    if (errorLocal && !encLocalErrorId_) {
-      encLocalErrorId_ = errorLocal;
+    if (encLatchFunctEnabled_ && domainOK_) {
+      errorLocal = readHwLatch(domainOK_);
+      if (errorLocal && !encLocalErrorId_) {
+        encLocalErrorId_ = errorLocal;
+      }
     }
 
-    errorLocal = readHwTouchProbe(domainOK_);
-
-    if (errorLocal && !encLocalErrorId_) {
-      encLocalErrorId_ = errorLocal;
+    if (touchProbeFunctEnabled_ && domainOK_) {
+      errorLocal = readHwTouchProbe(domainOK_);
+      if (errorLocal && !encLocalErrorId_) {
+        encLocalErrorId_ = errorLocal;
+      }
     }
   } else {
     // Unpowered hardware may report zero/garbage. Retain the last valid sample.

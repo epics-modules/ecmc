@@ -44,6 +44,7 @@ public:
   bool updatePower(bool, bool) { assert(false); return false; }
   void publishStatusWord() {}
   bool hwReadyBitDefined_ = true, hwReadyInvert_ = false, encInitilized_ = true;
+  bool encLatchFunctEnabled_ = true, touchProbeFunctEnabled_ = true;
   uint64_t hwReady_ = 1, readyInput = 1;
   int readyReadError = 0, encLocalErrorId_ = 0, encLocalErrorIdOld_ = 0;
   double actPosOld_ = 0, actPos_ = 0, actPosLocal_ = 0, actVel_ = 0, actVelLocal_ = 0;
@@ -96,6 +97,21 @@ int main() {
     }
     encoder.reset(); encoder.readEntries(true);
     assert(data.status_.errorCode == 0 && encoder.hwReady());
+  }
+  // Unconfigured optional reads are skipped, even if the fake endpoint fails.
+  {
+    ecmcAxisData data;
+    ecmcEncoder encoder(data, true);
+    encoder.hwReadyBitDefined_ = false;
+    encoder.encLatchFunctEnabled_ = false;
+    encoder.touchProbeFunctEnabled_ = false;
+    encoder.readyReadError = ERROR_ENC_READY_READ_ENTRY_FAIL;
+    encoder.errors[2] = encoder.errors[3] = ERROR_ENC_ENTRY_READ_FAIL;
+    encoder.readEntries(true);
+    assert(encoder.encLocalErrorId_ == 0);
+    encoder.touchProbeFunctEnabled_ = true;
+    encoder.readEntries(true);
+    assert(encoder.encLocalErrorId_ == ERROR_ENC_ENTRY_READ_FAIL);
   }
   // Successful later reads must not erase earlier failed sub-reads.
   for (int stage = 0; stage < 4; ++stage) {
