@@ -381,34 +381,30 @@ int ecmcAxisData::setSummaryInterlocks() {
                                       || interlocks_.analogInterlock
                                       || interlocks_.stallInterlock;
 
-  interlocks_.trajSummaryInterlockBWDEpics = interlocks_.driveSummaryInterlock
-                                        || interlocks_.axisErrorStateInterlock
+  // Both directions share the same non-directional causes. Evaluate
+  // those once, while retaining the independent limit and PLC directions.
+  const bool commonTrajectoryInterlock = interlocks_.driveSummaryInterlock
+                                      || interlocks_.axisErrorStateInterlock
+                                      || interlocks_.cntrlOutputHLTrajInterlock
+                                      || interlocks_.lagTrajInterlock
+                                      || interlocks_.maxVelocityTrajInterlock
+                                      || interlocks_.velocityDiffTrajInterlock
+                                      || interlocks_.plcInterlock
+                                      || interlocks_.encDiffInterlock
+                                      || interlocks_.safetyInterlock;
+
+  interlocks_.trajSummaryInterlockBWDEpics = commonTrajectoryInterlock
                                         || interlocks_.bwdLimitInterlock
                                         || interlocks_.bwdSoftLimitInterlock
-                                        || interlocks_.cntrlOutputHLTrajInterlock
-                                        || interlocks_.lagTrajInterlock
-                                        || interlocks_.maxVelocityTrajInterlock
-                                        || interlocks_.velocityDiffTrajInterlock
-                                        || interlocks_.plcInterlock
-                                        || interlocks_.plcInterlockBWD
-                                        || interlocks_.encDiffInterlock
-                                        || interlocks_.safetyInterlock;
-  interlocks_.trajSummaryInterlockBWD = interlocks_.trajSummaryInterlockBWDEpics 
+                                        || interlocks_.plcInterlockBWD;
+  interlocks_.trajSummaryInterlockBWD = interlocks_.trajSummaryInterlockBWDEpics
                                         || interlocks_.noExecuteInterlock;
 
-  interlocks_.trajSummaryInterlockFWDEpics = interlocks_.driveSummaryInterlock
-                                        || interlocks_.axisErrorStateInterlock
-                                        || interlocks_.cntrlOutputHLTrajInterlock
+  interlocks_.trajSummaryInterlockFWDEpics = commonTrajectoryInterlock
                                         || interlocks_.fwdLimitInterlock
                                         || interlocks_.fwdSoftLimitInterlock
-                                        || interlocks_.lagTrajInterlock
-                                        || interlocks_.maxVelocityTrajInterlock
-                                        || interlocks_.velocityDiffTrajInterlock
-                                        || interlocks_.plcInterlock
-                                        || interlocks_.plcInterlockFWD
-                                        || interlocks_.encDiffInterlock
-                                        || interlocks_.safetyInterlock;
-  interlocks_.trajSummaryInterlockFWD = interlocks_.trajSummaryInterlockFWDEpics 
+                                        || interlocks_.plcInterlockFWD;
+  interlocks_.trajSummaryInterlockFWD = interlocks_.trajSummaryInterlockFWDEpics
                                         || interlocks_.noExecuteInterlock;
 
   // printout interlock changes
