@@ -11,6 +11,7 @@
 
 #include "ecmcRtLoggerPortDriver.h"
 #include "ecmcPlcDiagnostic.h"
+#include "ecmcPlcProfile.h"
 #include "ecmcAxisDiagnosticText.h"
 #include "ecmcError.h"
 
@@ -190,6 +191,19 @@ public:
     createRequiredParam("RTLOG_PLC_DIAG_CMD", asynParamInt32, &plcDiagCmd_);
     createRequiredParam("RTLOG_PLC_DIAG_STAT", asynParamInt32, &plcDiagStat_);
     createRequiredParam("RTLOG_PLC_DIAG_DATA", asynParamInt8Array, &plcDiagData_);
+    createRequiredParam("RTLOG_PLC_PROFILE_ENABLE", asynParamInt32, &plcProfileEnable_);
+    createRequiredParam("RTLOG_PLC_PROFILE_RESET", asynParamInt32, &plcProfileReset_);
+    createRequiredParam("RTLOG_PLC_PROFILE_COUNT", asynParamFloat64, &plcProfileCount_);
+    createRequiredParam("RTLOG_PLC_PROFILE_READ_AVG", asynParamFloat64, &plcProfileAvg_[0]);
+    createRequiredParam("RTLOG_PLC_PROFILE_READ_MAX", asynParamFloat64, &plcProfileMax_[0]);
+    createRequiredParam("RTLOG_PLC_PROFILE_EVAL_AVG", asynParamFloat64, &plcProfileAvg_[1]);
+    createRequiredParam("RTLOG_PLC_PROFILE_EVAL_MAX", asynParamFloat64, &plcProfileMax_[1]);
+    createRequiredParam("RTLOG_PLC_PROFILE_WRITE_AVG", asynParamFloat64, &plcProfileAvg_[2]);
+    createRequiredParam("RTLOG_PLC_PROFILE_WRITE_MAX", asynParamFloat64, &plcProfileMax_[2]);
+    createRequiredParam("RTLOG_PLC_PROFILE_DIAG_AVG", asynParamFloat64, &plcProfileAvg_[3]);
+    createRequiredParam("RTLOG_PLC_PROFILE_DIAG_MAX", asynParamFloat64, &plcProfileMax_[3]);
+    createRequiredParam("RTLOG_PLC_PROFILE_TOTAL_AVG", asynParamFloat64, &plcProfileAvg_[4]);
+    createRequiredParam("RTLOG_PLC_PROFILE_TOTAL_MAX", asynParamFloat64, &plcProfileMax_[4]);
     createRequiredParam(ECMC_RT_LOGGER_PAR_LAST_MESSAGE,
                         asynParamOctet,
                         &lastMessageParam_);
@@ -326,6 +340,11 @@ public:
     setStringParam(diagFileParam_, diagFile_);
     setIntegerParam(diagAxisParam_, diagAxis_);
     setStringParam(diagAxisReportParam_, diagAxisReport_);
+    for (int plc=0; plc<ecmcPlcProfile::count; ++plc) {
+      setIntegerParam(plc,plcProfileEnable_,0);
+      setIntegerParam(plc,plcProfileReset_,0);
+      clearPlcProfile(plc);
+    }
     for (int axisIndex = 0; axisIndex < ECMC_MAX_AXES; ++axisIndex) {
       countMotorRecordStopCommands_[axisIndex].store(0, std::memory_order_relaxed);
       countEnableCommands_[axisIndex].store(0, std::memory_order_relaxed);
@@ -564,6 +583,23 @@ public:
   }
 
   asynStatus writeInt32(asynUser *pasynUser, epicsInt32 value) override {
+    if (pasynUser && (pasynUser->reason==plcProfileEnable_ ||
+                      pasynUser->reason==plcProfileReset_)) {
+      int plc=0;
+      if (getAddress(pasynUser,&plc) || !ecmcPlcProfile::valid(plc)) return asynError;
+      if (pasynUser->reason==plcProfileEnable_) {
+        ecmcPlcProfile::enable(plc,value!=0);
+        setIntegerParam(plc,plcProfileEnable_,value!=0);
+      } else {
+        if (value) {
+          ecmcPlcProfile::reset(plc);
+          clearPlcProfile(plc);
+        }
+        setIntegerParam(plc,plcProfileReset_,0);
+      }
+      callParamCallbacks(plc);
+      return asynSuccess;
+    }
     if (pasynUser && pasynUser->reason==plcDiagCmd_) {
       int addr=0;
       if (getAddress(pasynUser,&addr)) return asynError;
@@ -759,6 +795,9 @@ public:
       return asynError;
     }
 
+    if (pasynUser->reason==plcProfileCount_) return asynError;
+    for (int k=0;k<ecmcPlcProfile::phases;++k)
+      if (pasynUser->reason==plcProfileAvg_[k] || pasynUser->reason==plcProfileMax_[k]) return asynError;
     int axis = 0;
     if (getAddress(pasynUser, &axis) || axis < 0 || axis >= ECMC_MAX_AXES ||
         !axes[axis]) {
@@ -814,6 +853,7 @@ public:
   }
 
   void service() {
+    publishPlcProfiles();
     publishAxisText();
     publishAxisSoftLimits();
     publishEcTiming();
@@ -837,6 +877,29 @@ public:
 
 private:
   int plcDiagCmd_=0, plcDiagStat_=0, plcDiagData_=0;
+  int plcProfileEnable_=0, plcProfileReset_=0, plcProfileCount_=0;
+  int plcProfileAvg_[ecmcPlcProfile::phases]{}, plcProfileMax_[ecmcPlcProfile::phases]{};
+  void clearPlcProfile(int plc) {
+    setDoubleParam(plc,plcProfileCount_,0);
+    for(int k=0;k<ecmcPlcProfile::phases;++k) {
+      setDoubleParam(plc,plcProfileAvg_[k],0);
+      setDoubleParam(plc,plcProfileMax_[k],0);
+    }
+  }
+  void publishPlcProfiles() {
+    // Only the low-priority logger thread collects and publishes snapshots.
+    for(int plc=0;plc<ecmcPlcProfile::count;++plc) {
+      if (!(ecmcPlcProfile::command(plc)&1u)) continue;
+      ecmcPlcProfile::Statistics snapshot;
+      if (!ecmcPlcProfile::collect(plc,snapshot)) continue;
+      setDoubleParam(plc,plcProfileCount_,static_cast<double>(snapshot.scans));
+      for(int k=0;k<ecmcPlcProfile::phases;++k) {
+        setDoubleParam(plc,plcProfileAvg_[k],snapshot.scans?snapshot.sum[k]/snapshot.scans/1000.0:0);
+        setDoubleParam(plc,plcProfileMax_[k],snapshot.maximum[k]/1000.0);
+      }
+      callParamCallbacks(plc);
+    }
+  }
   int axisIlockShortTextParam_ = 0, axisMessageTextParam_ = 0;
   int axisIlockTextParam_ = 0;
   int axisCfgDllmParam_ = 0, axisCfgDhlmParam_ = 0;

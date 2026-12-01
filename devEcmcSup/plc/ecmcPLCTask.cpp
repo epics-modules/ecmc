@@ -12,6 +12,7 @@
 
 #include "ecmcPLCTask.h"
 #include "ecmcPlcDiagnostic.h"
+#include "ecmcPlcProfile.h"
 #include "ecmcErrorsList.h"
 #include "ecmcRtLogger.h"
 #include "ecmcPLCTask_libDs.inc"
@@ -252,13 +253,19 @@ int ecmcPLCTask::execute(bool ecOK) {
     return 0;
   }
 
+  const unsigned profileCommand = ecmcPlcProfile::command(plcIndex_);
+  const bool profileActive = (profileCommand & 1u) != 0;
+  ecmcPlcProfile::Clock::time_point profileTimes[5];
+  if (profileActive) profileTimes[0] = ecmcPlcProfile::Clock::now();
   const int readCount = readVariableCount_;
   for (int i = 0; i < readCount; i++) {
     readArray_[i]->read();
   }
 
+  if (profileActive) profileTimes[1] = ecmcPlcProfile::Clock::now();
   // Run equation
   exprtk_->refresh();
+  if (profileActive) profileTimes[2] = ecmcPlcProfile::Clock::now();
 
   const int localCount = localVariableCount_;
   for (int i = 0; i < localCount; i++) {
@@ -282,10 +289,15 @@ int ecmcPLCTask::execute(bool ecOK) {
     }
   }
 
+  if (profileActive) profileTimes[3] = ecmcPlcProfile::Clock::now();
   ecmcPlcDiagnostic::capture(plcIndex_, [this](unsigned i) {
     return i < static_cast<unsigned>(localVariableCount_)
       ? localArray_[i]->getData() : globalArray_[i-localVariableCount_]->getData();
   });
+  if (profileActive) {
+    profileTimes[4] = ecmcPlcProfile::Clock::now();
+    ecmcPlcProfile::record(plcIndex_, profileCommand, profileTimes);
+  }
   firstScanDone_ = 1;
 
   return 0;
