@@ -155,8 +155,11 @@ int ecmcAsynDataItem::refreshParamRT(int force, uint8_t *data, size_t bytes) {
 }
 
 void ecmcAsynDataItem::refresh() {
-  // Call base class refresh
-  ecmcDataItem::refresh();
+  // Most parameters have no ECMC data subscribers. Keep virtual dispatch
+  // and synchronous callbacks, but avoid the empty base-class call.
+  if (callbackFuncsMaxIndex_ >= 0) {
+    ecmcDataItem::refresh();
+  }
 }
 
 /*
