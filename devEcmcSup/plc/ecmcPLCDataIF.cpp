@@ -148,6 +148,7 @@ void ecmcPLCDataIF::initVars() {
   isBool_            = 0;
   sampleRateMs_      = 0;
   axisHasController_ = 0;
+  axisDoubleRead_    = nullptr;
 }
 
 double& ecmcPLCDataIF::getDataRef() {
@@ -372,9 +373,56 @@ int ecmcPLCDataIF::writeDs() {
   return 0;
 }
 
+void ecmcPLCDataIF::bindAxisDoubleRead() {
+  axisDoubleRead_ = nullptr;
+  if (!axis_) return;
+  const auto * const status = axis_->getAxisStatusDataPtr();
+  if (!status) return;
+  // Axis status storage is stable for the lifetime of the bound axis.
+  // Keep the ExprTk variable separate: it is sampled once per PLC scan.
+  switch (dataSourceAxis_) {
+    case ECMC_AXIS_DATA_POS_SET:
+      axisDoubleRead_ = &status->currentPositionSetpoint;
+      break;
+    case ECMC_AXIS_DATA_POS_ACT:
+      axisDoubleRead_ = &status->currentPositionActual;
+      break;
+    case ECMC_AXIS_DATA_CNTRL_ERROR:
+      axisDoubleRead_ = &status->cntrlError;
+      break;
+    case ECMC_AXIS_DATA_POS_TARGET:
+      axisDoubleRead_ = &status->currentTargetPosition;
+      break;
+    case ECMC_AXIS_DATA_CNTRL_OUT:
+      axisDoubleRead_ = &status->cntrlOutput;
+      break;
+    case ECMC_AXIS_DATA_VEL_SET:
+      axisDoubleRead_ = &status->currentVelocitySetpoint;
+      break;
+    case ECMC_AXIS_DATA_VEL_ACT:
+      axisDoubleRead_ = &status->currentVelocityActual;
+      break;
+    case ECMC_AXIS_DATA_VEL_SET_FF_RAW:
+      axisDoubleRead_ = &status->currentvelocityFFRaw;
+      break;
+    case ECMC_AXIS_DATA_POS_SET_EXTERNAL:
+      axisDoubleRead_ = &status->externalTrajectoryPosition;
+      break;
+    case ECMC_AXIS_DATA_POS_ACT_EXTERNAL:
+      axisDoubleRead_ = &status->externalEncoderPosition;
+      break;
+    default:
+      break;
+  }
+}
+
 int ecmcPLCDataIF::readAxis() {
   if (!axis_) return ERROR_PLC_AXIS_NULL;
   if (!axis_->getTraj()) return ERROR_PLC_TRAJ_NULL;
+  if (axisDoubleRead_) {
+    data_ = *axisDoubleRead_;
+    return 0;
+  }
   int error = axis_->readDataSource(dataSourceAxis_, &data_);
   return error ? setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_PLC_AXIS_DATA_TYPE_ERROR) : 0;
 }
@@ -897,6 +945,7 @@ int ecmcPLCDataIF::validate() {
       return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_PLC_AXIS_NULL);
     } else {
       axisHasController_ = axis_->getCntrl() != NULL;
+      bindAxisDoubleRead();
     }
     return 0;
 

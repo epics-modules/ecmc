@@ -87,6 +87,7 @@ public:
   void                errorReset();
 
 private:
+  void                bindAxisDoubleRead();
   int                 readAxis();
   int                 writeAxis();
   int                 readDs();
@@ -123,5 +124,6 @@ private:
   int isBool_;
   double sampleRateMs_;
   bool axisHasController_;
+  const double *axisDoubleRead_;
 };
 #endif  /* ecmcPLCDataIF_H_ */
