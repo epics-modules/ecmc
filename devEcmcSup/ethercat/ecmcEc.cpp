@@ -1256,7 +1256,10 @@ int ecmcEc::updateInputProcessImage() {
   const bool allowTimingReads = timingReadsReleased_.load(std::memory_order_relaxed);
   const int slaveCount = slaveCounter_;
   for (int i = 0; i < slaveCount; i++) {
-    slaveArray_[i]->updateInputProcessImage(allowTimingReads);
+    auto * const slave = slaveArray_[i];
+    if (slave->needsRtInputUpdate()) {
+      slave->updateInputProcessImage(allowTimingReads);
+    }
   }
 
   const int memMapCount = ecMemMapRtInputCounter_;

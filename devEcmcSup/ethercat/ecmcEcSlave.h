@@ -96,6 +96,12 @@ public:
   ecmcEcEntry*       getEntry(int entryIndex);
   int                checkConfigState(void);
   void               setDomainBaseAdr(uint8_t *domainAdr);
+  // Keep servicing mailbox requests and the final timing snapshot even
+  // when there are no cyclic input PDO entries.
+  bool needsRtInputUpdate() const {
+    return entryCounterRtInput_ != 0 || asyncSDOCounter_ != 0 ||
+           !timingStartupReady_.load(std::memory_order_relaxed);
+  }
   int                updateInputProcessImage(bool allowTimingReads);
   bool hasRtOutputEntries() const { return entryCounterRtOutput_ != 0; }
   int                updateOutProcessImage();
