@@ -395,12 +395,11 @@ int ecmcPLCDataIF::writeAxis() {
     return ERROR_PLC_TRAJ_NULL;
   }
 
-  if (axis->getMon() == NULL) {
+  auto * const mon = axis->getMon();
+  if (mon == NULL) {
     return ERROR_PLC_MON_NULL;
   }
-  // Cache commonly used sub-objects once per PLC cycle call.
-  auto * const mon = axis->getMon();
-  auto * const seq = axis->getSeq();
+  // Resolve the sequencer only for commands that use it.
 
   // Only write commands if changed
   switch (dataSourceAxis_) {
@@ -510,9 +509,9 @@ int ecmcPLCDataIF::writeAxis() {
   case ECMC_AXIS_DATA_TRAJ_SOURCE:
 
     if (data_ >= 1) {
-      return seq->setTrajDataSourceType(ECMC_DATA_SOURCE_EXTERNAL);
+      return axis->getSeq()->setTrajDataSourceType(ECMC_DATA_SOURCE_EXTERNAL);
     } else {
-      return seq->setTrajDataSourceType(ECMC_DATA_SOURCE_INTERNAL);
+      return axis->getSeq()->setTrajDataSourceType(ECMC_DATA_SOURCE_INTERNAL);
     }
 
     break;
@@ -625,7 +624,7 @@ int ecmcPLCDataIF::writeAxis() {
     break;
 
   case ECMC_AXIS_DATA_ENC_HOMEPOS:
-    seq->setHomePosition(data_);
+    axis->getSeq()->setHomePosition(data_);
     break;
 
   case ECMC_AXIS_DATA_BLOCK_COM:
