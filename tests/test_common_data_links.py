@@ -105,9 +105,11 @@ struct ecmcAxisBase {
     ecmcAsynDataItem *axAsynParams_[ECMC_ASYN_AX_PAR_COUNT] = {};
   } data_;
   SourceObjects objects;
-  SourceObjects *getTraj() { return &objects; }
-  SourceObjects *getSeq() { return &objects; }
-  SourceObjects *getCntrl() { return &objects; }
+  bool trajectoryAvailable = true, controllerAvailable = true;
+  int trajCalls = 0, seqCalls = 0, cntrlCalls = 0, monCalls = 0;
+  SourceObjects *getTraj() { ++trajCalls; return trajectoryAvailable ? &objects : nullptr; }
+  SourceObjects *getSeq() { ++seqCalls; return &objects; }
+  SourceObjects *getCntrl() { ++cntrlCalls; return controllerAvailable ? &objects : nullptr; }
   ecmcAxisDataStatus *getAxisStatusDataPtr() { return &data_.status_; }
   int getSumInterlock() { return 0; }
   decltype(ECMC_DIR_BACKWARD) getAxisSetDirection() { return ECMC_DIR_BACKWARD; }
@@ -122,12 +124,13 @@ struct ecmcAxisBase {
   static ecmcAxisDataType parseDataSource(const char *, int * = nullptr);
   std::shared_ptr<ecmcDataAccess> getDataSource(const char *);
   int readDataSource(ecmcAxisDataType, double *);
+  int legacyReadDataSource(ecmcAxisDataType, double *);
   void invalidateDataSources();
   ~ecmcAxisBase() { invalidateDataSources(); }
   ecmcDataLink encoder, drive;
   SourceObjects &monitor = objects;
   ecmcDataLink *getConfigEnc() { return &encoder; }
-  SourceObjects *getMon() { return &objects; }
+  SourceObjects *getMon() { ++monCalls; return &objects; }
   ecmcDataLink *getMonInput() { return &monitor; }
   ecmcDataLink *getDrv() { return &drive; }
 };
@@ -239,6 +242,33 @@ tests = r'''
 int published = 0;
 int publication(void *) { ++published; return 0; }
 int main() {
+  // Compare every supported scalar source against the pre-fast-path reader.
+  {
+    ecmcAxisBase reader;
+    reader.data_.status_.currentPositionActual = -12.25;
+    reader.data_.status_.currentPositionSetpoint = 42.5;
+    reader.data_.status_.statusWord_.enable = 1;
+    reader.data_.status_.statusWord_.limitfwd = 1;
+    for (bool trajectory : {false,true}) {
+      reader.trajectoryAvailable = trajectory;
+      for (bool controller : {false,true}) {
+        reader.controllerAvailable = controller;
+        for (auto source : {ECMC_AXIS_DATA_NONE, ECMC_AXIS_DATA_AXIS_ID, ECMC_AXIS_DATA_POS_SET, ECMC_AXIS_DATA_POS_ACT, ECMC_AXIS_DATA_CNTRL_ERROR, ECMC_AXIS_DATA_POS_TARGET, ECMC_AXIS_DATA_POS_ERROR, ECMC_AXIS_DATA_POS_RAW, ECMC_AXIS_DATA_CNTRL_OUT, ECMC_AXIS_DATA_VEL_SET, ECMC_AXIS_DATA_VEL_ACT, ECMC_AXIS_DATA_VEL_SET_FF_RAW, ECMC_AXIS_DATA_VEL_SET_RAW, ECMC_AXIS_DATA_CYCLE_COUNTER, ECMC_AXIS_DATA_ERROR, ECMC_AXIS_DATA_COMMAND, ECMC_AXIS_DATA_CMD_DATA, ECMC_AXIS_DATA_SEQ_STATE, ECMC_AXIS_DATA_INTERLOCK_TYPE, ECMC_AXIS_DATA_TRAJ_SOURCE, ECMC_AXIS_DATA_ENC_SOURCE, ECMC_AXIS_DATA_ENABLE, ECMC_AXIS_DATA_ENABLED, ECMC_AXIS_DATA_EXECUTE, ECMC_AXIS_DATA_BUSY, ECMC_AXIS_DATA_AT_TARGET, ECMC_AXIS_DATA_HOMED, ECMC_AXIS_DATA_LIMIT_BWD, ECMC_AXIS_DATA_LIMIT_FWD, ECMC_AXIS_DATA_HOME_SWITCH, ECMC_AXIS_DATA_RESET, ECMC_AXIS_DATA_VEL_TARGET_SET, ECMC_AXIS_DATA_ACC_TARGET_SET, ECMC_AXIS_DATA_DEC_TARGET_SET, ECMC_AXIS_DATA_SOFT_LIMIT_BWD, ECMC_AXIS_DATA_SOFT_LIMIT_FWD, ECMC_AXIS_DATA_SOFT_LIMIT_BWD_ENABLE, ECMC_AXIS_DATA_SOFT_LIMIT_FWD_ENABLE, ECMC_AXIS_DATA_TRAJ_DIRECTION, ECMC_AXIS_DATA_ENC_HOMEPOS, ECMC_AXIS_DATA_BLOCK_COM, ECMC_AXIS_DATA_INTERLOCK_BWD_TYPE, ECMC_AXIS_DATA_INTERLOCK_FWD_TYPE, ECMC_AXIS_DATA_ALLOW_PLC_WRITE, ECMC_AXIS_DATA_POS_SET_EXTERNAL, ECMC_AXIS_DATA_POS_ACT_EXTERNAL, ECMC_AXIS_DATA_CTRL_KP, ECMC_AXIS_DATA_CTRL_KI, ECMC_AXIS_DATA_CTRL_KD, ECMC_AXIS_DATA_CTRL_KFF, ECMC_AXIS_DATA_MR_OFF, ECMC_AXIS_DATA_MR_DIRECTION, ECMC_AXIS_DATA_MR_LOADED}) {
+          double before = -999, after = -999;
+          assert(reader.legacyReadDataSource(source,&before) ==
+                 reader.readDataSource(source,&after));
+          assert(before == after);
+        }
+      }
+    }
+    reader.trajectoryAvailable = true;
+    reader.trajCalls = reader.seqCalls = reader.cntrlCalls = reader.monCalls = 0;
+    double result = 0;
+    assert(reader.readDataSource(ECMC_AXIS_DATA_POS_ACT,&result)==0 && result==-12.25);
+    assert(reader.trajCalls==1 && reader.seqCalls==0 && reader.cntrlCalls==0 && reader.monCalls==0);
+    assert(reader.readDataSource(ECMC_AXIS_DATA_POS_ACT,nullptr)==ERROR_AXIS_TRAJ_OBJECT_NULL);
+    assert(reader.trajCalls==1);
+  }
   appModeStat = ECMC_MODE_CONFIG;
   uint64_t word = UINT64_MAX;
   int validity = 1;
@@ -791,10 +821,11 @@ int main() {
   puts("Common data: native storage, EtherCAT sources/health/bits, lazy axis sources, same-axis/reciprocal links, direct-self rejection, PLC binding, faults, lifetime and unlink passed.");
 }
 '''
+legacy_axis_reader = "int ecmcAxisBase::legacyReadDataSource(ecmcAxisDataType source, double *value) {\n  auto *axis = this;\n  if (!value || !getTraj()) return ERROR_AXIS_TRAJ_OBJECT_NULL;\n  ecmcAxisDataStatus * const axisData = axis->getAxisStatusDataPtr();\n  // Shared reader for bit fields and values computed by motion objects.\n  auto * const mon  = axis->getMon();\n  auto * const seq  = axis->getSeq();\n  auto * const traj = axis->getTraj();\n  auto * const cntrl = axis->getCntrl();\n\n  switch (source) {\n  case ECMC_AXIS_DATA_NONE:\n    *value = 0;\n    break;\n\n  case ECMC_AXIS_DATA_AXIS_ID:\n    *value = static_cast<double>(axisData->axisId);\n    break;\n\n  case ECMC_AXIS_DATA_POS_SET:\n    *value = axisData->currentPositionSetpoint;\n    break;\n\n  case ECMC_AXIS_DATA_POS_ACT:\n    *value = axisData->currentPositionActual;\n    break;\n\n  case ECMC_AXIS_DATA_CNTRL_ERROR:\n    *value = axisData->cntrlError;\n    break;\n\n  case ECMC_AXIS_DATA_POS_TARGET:\n    *value = axisData->currentTargetPosition;\n    break;\n\n  case ECMC_AXIS_DATA_POS_ERROR:\n    *value = axisData->currentPositionSetpoint - axisData->currentPositionActual;\n    break;\n\n  case ECMC_AXIS_DATA_POS_RAW:\n    // Risc of data loss\n    *value = static_cast<double>(axisData->currentPositionActualRaw);\n    break;\n\n  case ECMC_AXIS_DATA_CNTRL_OUT:\n    *value = axisData->cntrlOutput;\n    break;\n\n  case ECMC_AXIS_DATA_VEL_SET:\n    *value = axisData->currentVelocitySetpoint;\n    break;\n\n  case ECMC_AXIS_DATA_VEL_ACT:\n    *value = axisData->currentVelocityActual;\n    break;\n\n  case ECMC_AXIS_DATA_VEL_SET_FF_RAW:\n    *value = axisData->currentvelocityFFRaw;\n    break;\n\n  case ECMC_AXIS_DATA_VEL_SET_RAW:\n    *value = static_cast<double>(axisData->currentVelocitySetpointRaw);\n    break;\n\n  case ECMC_AXIS_DATA_CYCLE_COUNTER:\n    *value = static_cast<double>(axisData->cycleCounter);\n    break;\n\n  case ECMC_AXIS_DATA_ERROR:\n    *value = static_cast<double>(axisData->errorCode);\n    break;\n\n  case ECMC_AXIS_DATA_COMMAND:\n    *value = static_cast<double>(axisData->command);\n    break;\n\n  case ECMC_AXIS_DATA_CMD_DATA:\n    *value = static_cast<double>(axisData->cmdData);\n    break;\n\n  case ECMC_AXIS_DATA_SEQ_STATE:\n    *value = static_cast<double>(axisData->statusWord2_.seqstate);\n    break;\n\n  case ECMC_AXIS_DATA_INTERLOCK_TYPE:\n    *value = static_cast<double>(axis->getSumInterlock() == 0);\n    break;\n\n  case ECMC_AXIS_DATA_TRAJ_SOURCE:\n    *value = static_cast<double>(axisData->statusWord_.trajsource);\n    break;\n\n  case ECMC_AXIS_DATA_ENC_SOURCE:\n    *value = static_cast<double>(axisData->statusWord_.encsource);\n    break;\n\n  case ECMC_AXIS_DATA_ENABLE:\n\n    *value = static_cast<double>(axisData->statusWord_.enable);\n    break;\n\n  case ECMC_AXIS_DATA_ENABLED:\n    *value = static_cast<double>(axisData->statusWord_.enabled);\n    break;\n\n  case ECMC_AXIS_DATA_EXECUTE:\n    *value = static_cast<double>(axisData->statusWord_.execute);\n    break;\n\n  case ECMC_AXIS_DATA_BUSY:\n    *value = static_cast<double>(axisData->statusWord_.busy);\n    break;\n\n  case ECMC_AXIS_DATA_AT_TARGET:\n    *value = static_cast<double>(axisData->statusWord_.attarget);\n    break;\n\n  case ECMC_AXIS_DATA_HOMED:\n    *value = static_cast<double>(axisData->statusWord_.homed);\n    break;\n\n  case ECMC_AXIS_DATA_LIMIT_BWD:\n    *value = static_cast<double>(axisData->statusWord_.limitbwd);\n    break;\n\n  case ECMC_AXIS_DATA_LIMIT_FWD:\n    *value = static_cast<double>(axisData->statusWord_.limitfwd);\n    break;\n\n  case ECMC_AXIS_DATA_HOME_SWITCH:\n    *value = static_cast<double>(axisData->statusWord_.homeswitch);\n    break;\n\n  case ECMC_AXIS_DATA_RESET:\n    *value = 0;\n    break;\n\n  case ECMC_AXIS_DATA_VEL_TARGET_SET:\n    *value = seq->getTargetVel();\n    break;\n\n  case ECMC_AXIS_DATA_ACC_TARGET_SET:\n    *value = traj->getAcc();\n    break;\n\n  case ECMC_AXIS_DATA_DEC_TARGET_SET:\n    *value = traj->getDec();\n    break;\n\n  case ECMC_AXIS_DATA_SOFT_LIMIT_BWD:\n    *value = mon->getSoftLimitBwd();\n    break;\n\n  case ECMC_AXIS_DATA_SOFT_LIMIT_FWD:\n    *value = mon->getSoftLimitFwd();\n    break;\n\n  case ECMC_AXIS_DATA_SOFT_LIMIT_BWD_ENABLE:\n    *value = static_cast<double>(mon->getEnableSoftLimitBwd());\n    break;\n\n  case ECMC_AXIS_DATA_SOFT_LIMIT_FWD_ENABLE:\n    *value = static_cast<double>(mon->getEnableSoftLimitFwd());\n    break;\n\n  case ECMC_AXIS_DATA_TRAJ_DIRECTION:\n\n    switch (axis->getAxisSetDirection()) {\n    case ECMC_DIR_BACKWARD:\n      *value = -1;\n      break;\n\n    case ECMC_DIR_FORWARD:\n      *value = 1;\n      break;\n\n    case ECMC_DIR_STANDSTILL:\n      *value = 0;\n      break;\n    }\n    break;\n\n  case ECMC_AXIS_DATA_ENC_HOMEPOS:\n    *value = seq->getHomePosition();\n    break;\n\n  case ECMC_AXIS_DATA_BLOCK_COM:\n    *value = axis->getBlockCom();\n    break;\n\n  case ECMC_AXIS_DATA_INTERLOCK_BWD_TYPE:\n    *value =\n      static_cast<double>(axisData->statusWord_.sumilockbwd == 0);\n    break;\n\n  case ECMC_AXIS_DATA_INTERLOCK_FWD_TYPE:\n    *value =\n      static_cast<double>(axisData->statusWord_.sumilockfwd == 0);\n    break;\n\n  case ECMC_AXIS_DATA_ALLOW_PLC_WRITE:\n    *value = static_cast<double>(axis->getAllowCmdFromPLC());\n    break;\n\n  case ECMC_AXIS_DATA_POS_SET_EXTERNAL:\n    *value = axis->getExtSetPos();\n    break;\n\n  case ECMC_AXIS_DATA_POS_ACT_EXTERNAL:\n    *value = axis->getExtActPos();\n    break;\n\n  case ECMC_AXIS_DATA_CTRL_KP:\n\n    if (cntrl) {\n      *value = cntrl->getKp();\n    } else {\n      *value = 0;\n    }\n    break;\n\n  case ECMC_AXIS_DATA_CTRL_KI:\n\n    if (cntrl) {\n      *value = cntrl->getKi();\n    } else {\n      *value = 0;\n    }\n    break;\n\n  case ECMC_AXIS_DATA_CTRL_KD:\n\n    if (cntrl) {\n      *value = cntrl->getKd();\n    } else {\n      *value = 0;\n    }\n    break;\n\n  case ECMC_AXIS_DATA_CTRL_KFF:\n\n    if (cntrl) {\n      *value = cntrl->getKff();\n    } else {\n      *value = 0;\n    }\n    break;\n\n  case ECMC_AXIS_DATA_MR_OFF:\n    *value = axis->getMotorRecordOffset();\n    break;\n\n  case ECMC_AXIS_DATA_MR_DIRECTION:\n    *value = static_cast<double>(axis->getMotorRecordDirection());\n    break;\n\n  case ECMC_AXIS_DATA_MR_LOADED:\n    *value = axis->getMotorRecordLoaded();\n    break;\n\n  default:\n    return ERROR_AXIS_SOURCE_TYPE_NOT_DEFINED;\n\n    break;\n  }\n\n  return 0;\n}"
 with tempfile.TemporaryDirectory() as directory:
     cpp, exe = Path(directory) / 'links.cpp', Path(directory) / 'links'
     cpp.write_text(fixture.replace('#include "ecmcEcEntryLink.h"',
-        '#include "' + str(SUP / 'ethercat/ecmcEcEntryLink.h') + '"') + implementation + tests)
+        '#include "' + str(SUP / 'ethercat/ecmcEcEntryLink.h') + '"') + implementation + legacy_axis_reader + tests)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-O2', '-Wall', '-Wextra',
                     '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                     '-fno-omit-frame-pointer',

@@ -5035,13 +5035,11 @@ ecmcAxisDataType ecmcAxisBase::parseDataSource(const char *path, int *isBoolean)
 
 int ecmcAxisBase::readDataSource(ecmcAxisDataType source, double *value) {
   auto *axis = this;
-  if (!value || !getTraj()) return ERROR_AXIS_TRAJ_OBJECT_NULL;
-  ecmcAxisDataStatus * const axisData = axis->getAxisStatusDataPtr();
-  // Shared reader for bit fields and values computed by motion objects.
-  auto * const mon  = axis->getMon();
-  auto * const seq  = axis->getSeq();
+  if (!value) return ERROR_AXIS_TRAJ_OBJECT_NULL;
   auto * const traj = axis->getTraj();
-  auto * const cntrl = axis->getCntrl();
+  if (!traj) return ERROR_AXIS_TRAJ_OBJECT_NULL;
+  ecmcAxisDataStatus * const axisData = axis->getAxisStatusDataPtr();
+  // Resolve sub-objects only in cases that actually use them.
 
   switch (source) {
   case ECMC_AXIS_DATA_NONE:
@@ -5171,7 +5169,7 @@ int ecmcAxisBase::readDataSource(ecmcAxisDataType source, double *value) {
     break;
 
   case ECMC_AXIS_DATA_VEL_TARGET_SET:
-    *value = seq->getTargetVel();
+    *value = axis->getSeq()->getTargetVel();
     break;
 
   case ECMC_AXIS_DATA_ACC_TARGET_SET:
@@ -5183,19 +5181,19 @@ int ecmcAxisBase::readDataSource(ecmcAxisDataType source, double *value) {
     break;
 
   case ECMC_AXIS_DATA_SOFT_LIMIT_BWD:
-    *value = mon->getSoftLimitBwd();
+    *value = axis->getMon()->getSoftLimitBwd();
     break;
 
   case ECMC_AXIS_DATA_SOFT_LIMIT_FWD:
-    *value = mon->getSoftLimitFwd();
+    *value = axis->getMon()->getSoftLimitFwd();
     break;
 
   case ECMC_AXIS_DATA_SOFT_LIMIT_BWD_ENABLE:
-    *value = static_cast<double>(mon->getEnableSoftLimitBwd());
+    *value = static_cast<double>(axis->getMon()->getEnableSoftLimitBwd());
     break;
 
   case ECMC_AXIS_DATA_SOFT_LIMIT_FWD_ENABLE:
-    *value = static_cast<double>(mon->getEnableSoftLimitFwd());
+    *value = static_cast<double>(axis->getMon()->getEnableSoftLimitFwd());
     break;
 
   case ECMC_AXIS_DATA_TRAJ_DIRECTION:
@@ -5216,7 +5214,7 @@ int ecmcAxisBase::readDataSource(ecmcAxisDataType source, double *value) {
     break;
 
   case ECMC_AXIS_DATA_ENC_HOMEPOS:
-    *value = seq->getHomePosition();
+    *value = axis->getSeq()->getHomePosition();
     break;
 
   case ECMC_AXIS_DATA_BLOCK_COM:
@@ -5245,41 +5243,45 @@ int ecmcAxisBase::readDataSource(ecmcAxisDataType source, double *value) {
     *value = axis->getExtActPos();
     break;
 
-  case ECMC_AXIS_DATA_CTRL_KP:
-
+  case ECMC_AXIS_DATA_CTRL_KP: {
+    auto * const cntrl = axis->getCntrl();
     if (cntrl) {
       *value = cntrl->getKp();
     } else {
       *value = 0;
     }
     break;
+  }
 
-  case ECMC_AXIS_DATA_CTRL_KI:
-
+  case ECMC_AXIS_DATA_CTRL_KI: {
+    auto * const cntrl = axis->getCntrl();
     if (cntrl) {
       *value = cntrl->getKi();
     } else {
       *value = 0;
     }
     break;
+  }
 
-  case ECMC_AXIS_DATA_CTRL_KD:
-
+  case ECMC_AXIS_DATA_CTRL_KD: {
+    auto * const cntrl = axis->getCntrl();
     if (cntrl) {
       *value = cntrl->getKd();
     } else {
       *value = 0;
     }
     break;
+  }
 
-  case ECMC_AXIS_DATA_CTRL_KFF:
-
+  case ECMC_AXIS_DATA_CTRL_KFF: {
+    auto * const cntrl = axis->getCntrl();
     if (cntrl) {
       *value = cntrl->getKff();
     } else {
       *value = 0;
     }
     break;
+  }
 
   case ECMC_AXIS_DATA_MR_OFF:
     *value = axis->getMotorRecordOffset();
