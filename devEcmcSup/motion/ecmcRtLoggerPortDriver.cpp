@@ -12,6 +12,7 @@
 #include "ecmcRtLoggerPortDriver.h"
 #include "ecmcPlcDiagnostic.h"
 #include "ecmcPlcProfile.h"
+#include "ecmcThreadTiming.h"
 #include "ecmcAxisDiagnosticText.h"
 #include "ecmcError.h"
 
@@ -188,6 +189,22 @@ public:
       filterMode_(ECMC_RT_LOG_FILTER_NONE),
       filterTypeMask_(INT_MAX),
       filterIndex_(-1) {
+    createRequiredParam("ecmc.thread.latency.min", asynParamInt32, &threadTimingParam_[0]);
+    setIntegerParam(0, threadTimingParam_[0], 0);
+    createRequiredParam("ecmc.thread.latency.max", asynParamInt32, &threadTimingParam_[1]);
+    setIntegerParam(0, threadTimingParam_[1], 0);
+    createRequiredParam("ecmc.thread.period.min", asynParamInt32, &threadTimingParam_[2]);
+    setIntegerParam(0, threadTimingParam_[2], 0);
+    createRequiredParam("ecmc.thread.period.max", asynParamInt32, &threadTimingParam_[3]);
+    setIntegerParam(0, threadTimingParam_[3], 0);
+    createRequiredParam("ecmc.thread.execute.min", asynParamInt32, &threadTimingParam_[4]);
+    setIntegerParam(0, threadTimingParam_[4], 0);
+    createRequiredParam("ecmc.thread.execute.max", asynParamInt32, &threadTimingParam_[5]);
+    setIntegerParam(0, threadTimingParam_[5], 0);
+    createRequiredParam("ecmc.thread.send.min", asynParamInt32, &threadTimingParam_[6]);
+    setIntegerParam(0, threadTimingParam_[6], 0);
+    createRequiredParam("ecmc.thread.send.max", asynParamInt32, &threadTimingParam_[7]);
+    setIntegerParam(0, threadTimingParam_[7], 0);
     createRequiredParam("RTLOG_PLC_DIAG_CMD", asynParamInt32, &plcDiagCmd_);
     createRequiredParam("RTLOG_PLC_DIAG_STAT", asynParamInt32, &plcDiagStat_);
     createRequiredParam("RTLOG_PLC_DIAG_DATA", asynParamInt8Array, &plcDiagData_);
@@ -583,6 +600,9 @@ public:
   }
 
   asynStatus writeInt32(asynUser *pasynUser, epicsInt32 value) override {
+    if (pasynUser) {
+      for (int param : threadTimingParam_) if (pasynUser->reason==param) return asynError;
+    }
     if (pasynUser && (pasynUser->reason==plcProfileEnable_ ||
                       pasynUser->reason==plcProfileReset_)) {
       int plc=0;
@@ -853,6 +873,7 @@ public:
   }
 
   void service() {
+    publishThreadTiming();
     publishPlcProfiles();
     publishAxisText();
     publishAxisSoftLimits();
@@ -876,6 +897,14 @@ public:
   }
 
 private:
+  int threadTimingParam_[8]{};
+  void publishThreadTiming() {
+    ecmcThreadTiming::Snapshot sample;
+    if (!ecmcThreadTiming::mailbox().take(sample)) return;
+    for (unsigned i=0;i<sample.size();++i)
+      setIntegerParam(0,threadTimingParam_[i],static_cast<int32_t>(sample[i]));
+    callParamCallbacks(0);
+  }
   int plcDiagCmd_=0, plcDiagStat_=0, plcDiagData_=0;
   int plcProfileEnable_=0, plcProfileReset_=0, plcProfileCount_=0;
   int plcProfileAvg_[ecmcPlcProfile::phases]{}, plcProfileMax_[ecmcPlcProfile::phases]{};

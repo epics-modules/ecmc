@@ -51,11 +51,13 @@
 #include "ecmcCom.h"
 #include "ecmcMotionSequence.h"
 #include "ecmcFastSamplerService.h"
+#include "ecmcThreadTiming.h"
 
 /****************************************************************************/
 extern int allowCallbackEpicsState;
 
 static unsigned int counter                          = 0;
+static ecmcThreadTiming::Window threadTimingWindow;
 // Fixed storage, no asyn publication from this object. Admission remains
 // closed until the independent sampler service is installed.
 
@@ -144,53 +146,58 @@ void updateAsynParams(int force) {
     return;
   }
 
-  int errorCode =
-    mainAsynParams[ECMC_ASYN_MAIN_PAR_LATENCY_MIN_ID]->refreshParamRT(force);
-
-  if (errorCode == 0) { // Reset after successful write
-    threadDiag.latency_min_ns = 0xffffffff;
-  }
-  errorCode =
-    mainAsynParams[ECMC_ASYN_MAIN_PAR_LATENCY_MAX_ID]->refreshParamRT(force);
-
-  if (errorCode == 0) {
-    threadDiag.latency_max_ns = 0;
-  }
-  errorCode = mainAsynParams[ECMC_ASYN_MAIN_PAR_PERIOD_MIN_ID]->refreshParamRT(
-    force);
-
-  if (errorCode == 0) {
-    threadDiag.period_min_ns = 0xffffffff;
-  }
-  errorCode = mainAsynParams[ECMC_ASYN_MAIN_PAR_PERIOD_MAX_ID]->refreshParamRT(
-    force);
-
-  if (errorCode == 0) {
-    threadDiag.period_max_ns = 0;
-  }
-  errorCode =
-    mainAsynParams[ECMC_ASYN_MAIN_PAR_EXECUTE_MIN_ID]->refreshParamRT(force);
-
-  if (errorCode == 0) {
-    threadDiag.exec_min_ns = 0xffffffff;
-  }
-  errorCode =
-    mainAsynParams[ECMC_ASYN_MAIN_PAR_EXECUTE_MAX_ID]->refreshParamRT(force);
-
-  if (errorCode == 0) {
-    threadDiag.exec_max_ns = 0;
-  }
-  errorCode = mainAsynParams[ECMC_ASYN_MAIN_PAR_SEND_MIN_ID]->refreshParamRT(
-    force);
-
-  if (errorCode == 0) {
-    threadDiag.send_min_ns = 0xffffffff;
-  }
-  errorCode = mainAsynParams[ECMC_ASYN_MAIN_PAR_SEND_MAX_ID]->refreshParamRT(
-    force);
-
-  if (errorCode == 0) {
-    threadDiag.send_max_ns = 0;
+  int errorCode = 0;
+  if (threadTimingWindow.enabled) {
+    threadTimingWindow.tick(threadDiag, ecmcThreadTiming::mailbox(), force != 0);
+  } else {
+    errorCode =
+      mainAsynParams[ECMC_ASYN_MAIN_PAR_LATENCY_MIN_ID]->refreshParamRT(force);
+  
+    if (errorCode == 0) { // Reset after successful write
+      threadDiag.latency_min_ns = 0xffffffff;
+    }
+    errorCode =
+      mainAsynParams[ECMC_ASYN_MAIN_PAR_LATENCY_MAX_ID]->refreshParamRT(force);
+  
+    if (errorCode == 0) {
+      threadDiag.latency_max_ns = 0;
+    }
+    errorCode = mainAsynParams[ECMC_ASYN_MAIN_PAR_PERIOD_MIN_ID]->refreshParamRT(
+      force);
+  
+    if (errorCode == 0) {
+      threadDiag.period_min_ns = 0xffffffff;
+    }
+    errorCode = mainAsynParams[ECMC_ASYN_MAIN_PAR_PERIOD_MAX_ID]->refreshParamRT(
+      force);
+  
+    if (errorCode == 0) {
+      threadDiag.period_max_ns = 0;
+    }
+    errorCode =
+      mainAsynParams[ECMC_ASYN_MAIN_PAR_EXECUTE_MIN_ID]->refreshParamRT(force);
+  
+    if (errorCode == 0) {
+      threadDiag.exec_min_ns = 0xffffffff;
+    }
+    errorCode =
+      mainAsynParams[ECMC_ASYN_MAIN_PAR_EXECUTE_MAX_ID]->refreshParamRT(force);
+  
+    if (errorCode == 0) {
+      threadDiag.exec_max_ns = 0;
+    }
+    errorCode = mainAsynParams[ECMC_ASYN_MAIN_PAR_SEND_MIN_ID]->refreshParamRT(
+      force);
+  
+    if (errorCode == 0) {
+      threadDiag.send_min_ns = 0xffffffff;
+    }
+    errorCode = mainAsynParams[ECMC_ASYN_MAIN_PAR_SEND_MAX_ID]->refreshParamRT(
+      force);
+  
+    if (errorCode == 0) {
+      threadDiag.send_max_ns = 0;
+    }
   }
 
   controllerErrorOld = controllerError;
@@ -519,6 +526,22 @@ void cyclic_task(void *usr) {
   // Ownership belongs to this thread, not to the asynchronously changed mode.
   ecmcAsynPortDriver *heldAsynPort = nullptr;
   epicsMutexId heldRTMutex = nullptr;
+
+  // Mode and window are fixed for this runtime entry. Legacy raw asyn
+  // clients can retain their existing per-parameter sampling by opting out.
+  const char *timingMode = getenv("ECMC_THREAD_TIMING_RTLOG");
+  const char *timingMs = getenv("ECMC_THREAD_TIMING_WINDOW_MS");
+  char *timingEnd = nullptr;
+  double windowMs = timingMs ? strtod(timingMs, &timingEnd) : 1000.0;
+  if (!timingMs || timingEnd == timingMs || *timingEnd ||
+      !isfinite(windowMs) || windowMs < 1.0 || windowMs > 3600000.0)
+    windowMs = 1000.0;
+  const double timingCycles = std::max(1.0, std::min(4294967295.0,
+      ceil(windowMs * static_cast<double>(mcuFrequency) / 1000.0)));
+  threadTimingWindow.configure(timingMode && strcmp(timingMode, "1")==0,
+      static_cast<unsigned>(timingCycles), threadDiag);
+  // Initialize the mailbox before entering the cyclic loop.
+  if (threadTimingWindow.enabled) (void)ecmcThreadTiming::mailbox();
 
   uint64_t samplerCycle = 0;
   ecmcLogBufferSetCyclicProducer(true);
