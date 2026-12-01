@@ -1,6 +1,7 @@
 Release Notes
 ===
-# 11.2.1_RC2
+# 11.2.1
+* Current verification for Ex7062, MO7062
 
 ## Fast sampler
 
