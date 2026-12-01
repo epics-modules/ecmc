@@ -167,6 +167,7 @@ public:
                            uint64_t *eventTimeNs) const;
   const ecmcEcEndpointTiming& getInputTiming() const;
   const ecmcEcEndpointTiming& getOutputTiming() const;
+  bool hasDirtyTimingAsyn() const { return timingAsynDirty_; }
   void refreshTimingAsyn();
   bool timingStartupReady() const;
   bool hasPendingTimingReads() const;

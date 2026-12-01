@@ -1660,8 +1660,9 @@ void ecmcEc::slowExecute() {
     domains_[i]->slowExecute();
   }
   for (int i = 0; i < slaveCounter_; ++i) {
-    if (slaveArray_[i]) {
-      slaveArray_[i]->refreshTimingAsyn();
+    auto * const slave = slaveArray_[i];
+    if (slave && slave->hasDirtyTimingAsyn()) {
+      slave->refreshTimingAsyn();
     }
   }
 }
