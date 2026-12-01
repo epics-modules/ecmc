@@ -686,7 +686,14 @@ void ecmcAxisBase::postExecute(bool masterOK) {
   auto &status = data_.status_;
   auto &statusWord = status.statusWord_;
   statusWord.busy = getBusy();
-  encoderPowerIdleSM();
+  // Track completion even when power control is not configured: it can
+  // be enabled later. Only dispatch the power state machine when needed.
+  if (data_.statusOld_.statusWord_.localBusy && !statusWord.localBusy)
+    encoderPowerMoveCompleted_ = true;
+  if (!statusWord.enable && !statusWord.enabled && encoderPowerBackupIndex_ < 0)
+    encoderPowerMoveCompleted_ = false;
+  if (data_.powerEnabledEncoderCount_ || encoderPowerBackupIndex_ >= 0)
+    encoderPowerIdleSM();
   if (encoderPowerEnablePending_) encoderPowerEnableSM();
   // Keep pending motion handling independent of the auto-enable setting.
   // These guards mirror the state machines' no-op paths; runtime settings
@@ -4590,10 +4597,6 @@ int ecmcAxisBase::prepareEncoderPowerMotion() {
 
 void ecmcAxisBase::encoderPowerIdleSM() {
   const auto &word = data_.status_.statusWord_;
-  if (data_.statusOld_.statusWord_.localBusy && !word.localBusy)
-    encoderPowerMoveCompleted_ = true;
-  if (!word.enable && !word.enabled && encoderPowerBackupIndex_ < 0)
-    encoderPowerMoveCompleted_ = false;
   if (!data_.powerEnabledEncoderCount_) {
     if (encoderPowerBackupIndex_ >= 0) encoderPowerBackupSM();
     return;
