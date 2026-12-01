@@ -714,7 +714,10 @@ void ecmcAxisBase::postExecute(bool masterOK) {
   // Write encoder entries
   const int encoderCount = status.encoderCount;
   for (int i = 0; i < encoderCount; i++) {
-    encArray_[i]->writeEntries();
+    auto * const encoder = encArray_[i];
+    if (encoder->needsRtOutputUpdate()) {
+      encoder->writeEntries();
+    }
   }
 
   for (int i = 0; i < encoderCount; i++) {

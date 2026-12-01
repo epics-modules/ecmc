@@ -101,6 +101,13 @@ public:
   encoderType           getType();
   int                   setType(encoderType encType);
   double                readEntries(bool masterOK);
+  // Use live flags: disabling a probe retains control ownership until
+  // the final idle word has been written.
+  bool needsRtOutputUpdate() const {
+    return domainOK_ && (powerEnabled_ || hwResetDefined_ ||
+      (encLatchFunctEnabled_ && encLatchControlEnabled_) ||
+      (touchProbeFunctEnabled_ && touchProbeControlEnabled_));
+  }
   int                   writeEntries();
   int                   setOffset(double offset);
   double                getOffset();
