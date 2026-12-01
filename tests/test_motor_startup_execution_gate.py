@@ -131,7 +131,7 @@ struct Producer {
 };
 struct IoDriver { bool timing = true; bool timingReady() { return timing; } } io;
 bool ioActive = true, ecStat = true, additionalIoReady = true;
-bool dataInputsConfigured = false;
+bool axisDataInputsConfigured[5] = {};
 constexpr int ECMC_MAX_PLCS = 16, ECMC_MAX_MST_SLVS_SMS = 16;
 ''' + startup_state + r'''
 StartupState startup(true);
