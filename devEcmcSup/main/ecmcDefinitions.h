@@ -162,23 +162,7 @@ typedef struct {
 #define ECMC_ENVSETCALC_DEF_FORMAT "%d"
 #define ECMC_ENVSETCALC_RESULT_VAR "RESULT"
 
-// Asyn  parameters in main
-#define ECMC_ASYN_MAIN_PAR_LATENCY_MIN_ID 0
-#define ECMC_ASYN_MAIN_PAR_LATENCY_MIN_NAME "ecmc.thread.latency.min"
-#define ECMC_ASYN_MAIN_PAR_LATENCY_MAX_ID 1
-#define ECMC_ASYN_MAIN_PAR_LATENCY_MAX_NAME "ecmc.thread.latency.max"
-#define ECMC_ASYN_MAIN_PAR_PERIOD_MIN_ID 2
-#define ECMC_ASYN_MAIN_PAR_PERIOD_MIN_NAME "ecmc.thread.period.min"
-#define ECMC_ASYN_MAIN_PAR_PERIOD_MAX_ID 3
-#define ECMC_ASYN_MAIN_PAR_PERIOD_MAX_NAME "ecmc.thread.period.max"
-#define ECMC_ASYN_MAIN_PAR_EXECUTE_MIN_ID 4
-#define ECMC_ASYN_MAIN_PAR_EXECUTE_MIN_NAME "ecmc.thread.execute.min"
-#define ECMC_ASYN_MAIN_PAR_EXECUTE_MAX_ID 5
-#define ECMC_ASYN_MAIN_PAR_EXECUTE_MAX_NAME "ecmc.thread.execute.max"
-#define ECMC_ASYN_MAIN_PAR_SEND_MIN_ID 6
-#define ECMC_ASYN_MAIN_PAR_SEND_MIN_NAME "ecmc.thread.send.min"
-#define ECMC_ASYN_MAIN_PAR_SEND_MAX_ID 7
-#define ECMC_ASYN_MAIN_PAR_SEND_MAX_NAME "ecmc.thread.send.max"
+// Asyn parameters in main. Slots 0-7 reserved (thread timing moved to RT logger).
 #define ECMC_ASYN_MAIN_PAR_APP_MODE_ID 8
 #define ECMC_ASYN_MAIN_PAR_APP_MODE_NAME "ecmc.appmode"
 #define ECMC_ASYN_MAIN_PAR_ERROR_ID_ID 9

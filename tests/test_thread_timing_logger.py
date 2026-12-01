@@ -13,9 +13,7 @@ int main() {
   Mailbox m;
   Window w;
   Snapshot s{};
-  w.configure(false,3,d);
-  assert(!w.tick(d,m,true) && !m.take(s));
-  w.configure(true,3,d);
+  w.configure(3,d);
   assert(d.exec_min_ns==UINT32_MAX && d.exec_max_ns==0);
   d.exec_min_ns=10; d.exec_max_ns=100;
   assert(!w.tick(d,m)); assert(!w.tick(d,m)); assert(w.tick(d,m));

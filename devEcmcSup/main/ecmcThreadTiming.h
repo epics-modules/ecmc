@@ -39,15 +39,12 @@ inline void reset(ecmcMainThreadDiag &diag) {
 }
 struct Window {
   unsigned interval=1, elapsed=0;
-  bool enabled=false;
-  void configure(bool active,unsigned cycles,ecmcMainThreadDiag &diag) {
-    enabled=active;
+  void configure(unsigned cycles,ecmcMainThreadDiag &diag) {
     interval=cycles?cycles:1;
     elapsed=0;
-    if(enabled) reset(diag);
+    reset(diag);
   }
   bool tick(ecmcMainThreadDiag &diag,Mailbox &out,bool force=false) {
-    if(!enabled) return false;
     if(elapsed<interval) ++elapsed;
     if(!force && elapsed<interval) return false;
     const Snapshot sample={{diag.latency_min_ns, diag.latency_max_ns, diag.period_min_ns, diag.period_max_ns, diag.exec_min_ns, diag.exec_max_ns, diag.send_min_ns, diag.send_max_ns}};
