@@ -1,0 +1,25 @@
+name: Offline typical-system RT benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [v11.2.3_RC1]
+    paths:
+      - tests/benchmark_typical_motion.py
+      - .github/workflows/rt-benchmark.yml
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: CPU and compiler
+        run: |
+          lscpu
+          g++ --version
+      - name: Compare baseline and candidate
+        run: python3 tests/benchmark_typical_motion.py | tee benchmark.json
