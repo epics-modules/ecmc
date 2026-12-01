@@ -1270,7 +1270,10 @@ int ecmcEc::updateInputProcessImage() {
 int ecmcEc::updateOutProcessImage() {
   const int slaveCount = slaveCounter_;
   for (int i = 0; i < slaveCount; i++) {
-    slaveArray_[i]->updateOutProcessImage();
+    auto * const slave = slaveArray_[i];
+    if (slave->hasRtOutputEntries()) {
+      slave->updateOutProcessImage();
+    }
   }
 
   const int memMapCount = ecMemMapRtOutputCounter_;

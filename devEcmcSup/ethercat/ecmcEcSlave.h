@@ -97,6 +97,7 @@ public:
   int                checkConfigState(void);
   void               setDomainBaseAdr(uint8_t *domainAdr);
   int                updateInputProcessImage(bool allowTimingReads);
+  bool hasRtOutputEntries() const { return entryCounterRtOutput_ != 0; }
   int                updateOutProcessImage();
   int                getSlaveBusPosition();
   int                addEntry(
