@@ -188,8 +188,7 @@ int ecmcAsynDataItem::refreshParam(int force, uint8_t *data, size_t bytes) {
       return ERROR_ASYN_NOT_REFRESHED_RETURN;
     }
 
-    if ((sampleTimeCycles >= 0) &&
-        (asynUpdateCycleCounter_ < sampleTimeCycles - 1)) {
+    if (asynUpdateCycleCounter_ < sampleTimeCycles - 1) {
       asynUpdateCycleCounter_++;
       return ERROR_ASYN_NOT_REFRESHED_RETURN;  // Not refreshed
     }
@@ -241,52 +240,36 @@ int ecmcAsynDataItem::refreshParam(int force, uint8_t *data, size_t bytes) {
 
   case asynParamFloat64:
 
-    if (paramInfo_.cmdInt64ToFloat64) {
-      if (dataItem_.dataSize == sizeof(int64_t)) {
+    // Conversion flags remain live and retain their legacy priority.
+    // Group by effective size after the array-size clamp.
+    if (bytes == sizeof(int64_t)) {
+      if (paramInfo_.cmdInt64ToFloat64) {
         stat = asynPortDriver_->setDoubleParam(ECMC_ASYN_DEFAULT_LIST,
                                                paramIndex,
                                                static_cast<epicsFloat64>(*(
-                                                                           int64_t
-                                                                           *)
-                                                                         data));
+                                                 int64_t *)data));
         break;
       }
-    }
-
-    if (paramInfo_.cmdUint64ToFloat64) {
-      if (dataItem_.dataSize == sizeof(uint64_t)) {
+      if (paramInfo_.cmdUint64ToFloat64) {
         stat = asynPortDriver_->setDoubleParam(ECMC_ASYN_DEFAULT_LIST,
                                                paramIndex,
                                                static_cast<epicsFloat64>(*(
-                                                                           uint64_t
-                                                                           *)
-                                                                         data));
+                                                 uint64_t *)data));
         break;
       }
-    }
-
-    if (paramInfo_.cmdUint32ToFloat64) {
-      if (dataItem_.dataSize == sizeof(uint32_t)) {
-        stat = asynPortDriver_->setDoubleParam(ECMC_ASYN_DEFAULT_LIST,
-                                               paramIndex,
-                                               static_cast<epicsFloat64>(*(
-                                                                           uint32_t
-                                                                           *)
-                                                                         data));
-        break;
-      }
-    }
-
-    if (paramInfo_.cmdFloat64ToInt32) {
-      if (dataItem_.dataSize == sizeof(double)) {
+      if (paramInfo_.cmdFloat64ToInt32) {
         stat = asynPortDriver_->setIntegerParam(ECMC_ASYN_DEFAULT_LIST,
                                                 paramIndex,
                                                 static_cast<epicsInt32>(*(
-                                                                          double
-                                                                          *)
-                                                                        data));
+                                                  double *)data));
         break;
       }
+    } else if (bytes == sizeof(uint32_t) && paramInfo_.cmdUint32ToFloat64) {
+      stat = asynPortDriver_->setDoubleParam(ECMC_ASYN_DEFAULT_LIST,
+                                             paramIndex,
+                                             static_cast<epicsFloat64>(*(
+                                               uint32_t *)data));
+      break;
     }
 
     if (dataItem_.dataType == ECMC_EC_F32) {
