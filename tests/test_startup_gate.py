@@ -126,6 +126,7 @@ struct Task {
 struct Plc {
   bool dataInputs = false;
   bool hasDataInputProducers() const { return dataInputs; }
+  bool hasDataInputProducersForAxis(int id) const { return dataInputs && id == 7; }
   void updateDataInputHealth(int id) { trace.push_back("input-health-" + std::to_string(id)); }
   int axisCalls = 0, globalCalls = 0;
   void execute(int id, int) { ++axisCalls; trace.push_back("axis-plc-" + std::to_string(id - ECMC_MAX_PLCS)); }
@@ -387,18 +388,18 @@ body = master_identity + initialization + r'''
       assert(commands == 0);
       expectDispatch(1);
     } else if (scenario == 9) {
-      // Common-input health is refreshed after each axis PLC, before that axis.
+      // Only axis 7 has a PLC-backed input; refresh after its PLC, before its axis.
       tick();
-      expectTrace({"receive", "sequence", "axis-plc-2", "input-health-2", "axis-2",
+      expectTrace({"receive", "sequence", "axis-plc-2", "axis-2",
                    "axis-plc-7", "input-health-7", "axis-7", "axis-plc-11",
-                   "input-health-11", "axis-11", "pvt", "master-slave", "plugin",
+                   "axis-11", "pvt", "master-slave", "plugin",
                    "cpp-logic", "global-plc", "safety", "publish", "send"});
     } else if (scenario == 10) {
       // Masterless startup still services native input health, without running
       // held PLC producers or invoking any EtherCAT receive/send operation.
       tick();
-      expectTrace({"input-health-2", "axis-2", "input-health-7", "axis-7",
-                   "input-health-11", "axis-11", "safety", "publish", "time-offset"});
+      expectTrace({"axis-2", "input-health-7", "axis-7",
+                   "axis-11", "safety", "publish", "time-offset"});
       expectDispatch(0);
     } else if (scenario == 11) {
       // Preserve the distinction between MASTER_ID=-1 and an uninitialized

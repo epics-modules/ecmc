@@ -492,7 +492,13 @@ void cyclic_task(void *usr) {
   prepareControllerErrorObjectsRT();
 
   // Snapshot the configuration once per runtime entry.
-  const bool dataInputsConfigured = plcs && plcs->hasDataInputProducers();
+  bool axisDataInputsConfigured[ECMC_MAX_AXES] = {};
+  if (plcs && plcs->hasDataInputProducers()) {
+    for (int i = 0; i < runtime.activeAxisCount; ++i) {
+      axisDataInputsConfigured[i] = plcs->hasDataInputProducersForAxis(
+          runtime.activeAxisPlcId[i] - ECMC_MAX_PLCS);
+    }
+  }
   const bool startupGateEnabled =
     startupGateConfigured.load(std::memory_order_acquire) || !ec->startupSdosReady();
   // Explicit opt-out for applications that never call iocInit/iocRun.
@@ -757,7 +763,7 @@ void cyclic_task(void *usr) {
       if (startup.axisInitializationReleased && plcs) {
         plcs->execute(runtime.activeAxisPlcId[i], ecStat);
       }
-      if (dataInputsConfigured) {
+      if (axisDataInputsConfigured[i]) {
         plcs->updateDataInputHealth(runtime.activeAxisPlcId[i] - ECMC_MAX_PLCS);
       }
       axis->execute(ecStat);

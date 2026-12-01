@@ -88,6 +88,11 @@ public:
     for (const auto &link : dataInputs_) if (link.plcIndex >= 0) return true;
     return false;
   }
+  // Membership is fixed while runtime is active; producer health is not.
+  bool hasDataInputProducersForAxis(int axisIndex) const {
+    return axisIndex >= 0 && axisIndex < ECMC_MAX_AXES &&
+           !dataInputIndices_[axisIndex].empty();
+  }
   void updateDataInputHealth(int axisIndex);
   int validateDataInputs();
   int          setAxisGroupArrayPointer(ecmcAxisGroup *grp,
