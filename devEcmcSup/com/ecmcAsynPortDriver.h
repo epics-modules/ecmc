@@ -141,6 +141,9 @@ public:
                                const char *pattern);
   void              setAllowRtThreadCom(bool allowRtCom);
   bool              getAllowRtThreadCom();
+  // Inline live gate for the high-frequency parameter refresh path.
+  // Keep the existing out-of-line getter for external callers.
+  bool              rtThreadComAllowed() const { return allowRtThreadCom_; }
   asynUser*         getTraceAsynUser();
   ecmcAsynDataItem* addNewAvailParam(const char    *name,
                                      asynParamType  type,

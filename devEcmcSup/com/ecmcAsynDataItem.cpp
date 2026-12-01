@@ -126,7 +126,7 @@ ecmcAsynDataItem::~ecmcAsynDataItem() {
 }
 
 int ecmcAsynDataItem::refreshParamRT(int force) {
-  if (!asynPortDriver_->getAllowRtThreadCom()) {
+  if (!asynPortDriver_->rtThreadComAllowed()) {
     return ERROR_ASYN_NOT_REFRESHED_RETURN;
   }
   return refreshParam(force, dataItem_.data, dataItem_.dataSize);
@@ -137,7 +137,7 @@ int ecmcAsynDataItem::refreshParam(int force) {
 }
 
 int ecmcAsynDataItem::refreshParamRT(int force, size_t bytes) {
-  if (!asynPortDriver_->getAllowRtThreadCom()) {
+  if (!asynPortDriver_->rtThreadComAllowed()) {
     return ERROR_ASYN_NOT_REFRESHED_RETURN;
   }
   return refreshParam(force, dataItem_.data, bytes);
@@ -148,7 +148,7 @@ int ecmcAsynDataItem::refreshParam(int force, size_t bytes) {
 }
 
 int ecmcAsynDataItem::refreshParamRT(int force, uint8_t *data, size_t bytes) {
-  if (!asynPortDriver_->getAllowRtThreadCom()) {
+  if (!asynPortDriver_->rtThreadComAllowed()) {
     return ERROR_ASYN_NOT_REFRESHED_RETURN;
   }
   return refreshParam(force, data, bytes);
