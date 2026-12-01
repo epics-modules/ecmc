@@ -121,6 +121,7 @@ public:
   bool isLinked() const;
   bool isActive() const;
   int createAsynParams(ecmcAsynPortDriver *asynPortDriver, int axisId);
+  bool hasAsynParams() const { return asynParamsCreated_; }
   void refreshAsyn(bool force);
   asynStatus asynWriteTargetCmd(void *data, size_t bytes,
                                 asynParamType asynParType);

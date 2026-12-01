@@ -751,7 +751,10 @@ void ecmcAxisBase::postExecute(bool masterOK) {
                              sampleTimeValid,
                              controllerTimeNs);
   }
-  positionCompare_.refreshAsyn(false);
+  // Preserve synchronous publication for configured, even inactive, compares.
+  if (positionCompare_.hasAsynParams()) {
+    positionCompare_.refreshAsyn(false);
+  }
   
   status.cycleCounter++;
 
