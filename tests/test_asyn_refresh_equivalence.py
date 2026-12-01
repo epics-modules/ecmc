@@ -62,7 +62,7 @@ struct ecmcAsynDataItem {
   int asynUpdateCycleCounter_=0, arrayCheckSize_=0, subscribers=0;
   size_t ecmcMaxSize_=16, subscriberBytes=0;
   explicit ecmcAsynDataItem(Port *p):asynPortDriver_(p) {}
-  void refresh() { ++subscribers; subscriberBytes=dataItem_.dataSize; }
+  void refresh() { ++subscribers; subscriberBytes=dataItem_.dataSize; asynPortDriver_->trace.push_back(0xff); }
   const char *getName() { return "test"; }
   int refreshParam(int,uint8_t*,size_t);
   int legacyRefresh(int,uint8_t*,size_t);
@@ -79,6 +79,11 @@ template<class T> void check(asynParamType type,int dt,T value,size_t bytes,unsi
   a.paramInfo_.cmdFloat64ToInt32=flags&8;
   b.paramInfo_=a.paramInfo_; b.dataItem_.dataType=dt;
   auto *data=reinterpret_cast<uint8_t*>(&value);
+  for(int clamp: {0,1}) {
+    a.arrayCheckSize_=b.arrayCheckSize_=clamp;
+    a.ecmcMaxSize_=b.ecmcMaxSize_=bytes>1?bytes-1:bytes;
+    // Clamp only array transports: scalar data widths must remain valid.
+    if(clamp && (type<asynParamInt8Array || type==asynParamInt64 || type==unknown)) continue;
   for(int sample: {-1,0,1,3}) {
     a.paramInfo_.sampleTimeCycles=b.paramInfo_.sampleTimeCycles=sample;
     for(int i=0;i<9;++i) {
@@ -92,6 +97,7 @@ template<class T> void check(asynParamType type,int dt,T value,size_t bytes,unsi
       assert(a.subscribers==b.subscribers && a.subscriberBytes==b.subscriberBytes);
       assert(a.dataItem_.data==b.dataItem_.data && a.dataItem_.dataSize==b.dataItem_.dataSize);
     }
+  }
   }
 }
 int main() {

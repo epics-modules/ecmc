@@ -28,6 +28,7 @@ MAIN = r'''
 #include <chrono>
 #include <cstdlib>
 #include <iomanip>
+#include <cstdint>
 #include <vector>
 int main(int argc, char **argv) {
   const bool moving = argc > 1 && std::atoi(argv[1]);
@@ -46,6 +47,31 @@ int main(int argc, char **argv) {
     CHECK(r->axis->getEnabled());
     if(moving && i<5) CHECK(r->axis->moveVelocity(.2,1,1)==0);
     axes.push_back(std::move(r));
+  }
+  // Untimed deterministic cycle-by-cycle trace, separate from benchmark.
+  if (argc>2 && std::atoi(argv[2])) {
+    std::cout<<std::setprecision(17);
+    for(int cycle=0;cycle<5000;++cycle) {
+      for(size_t i=0;i<axes.size();++i) {
+        auto &r=*axes[i];
+        if(cycle==500 && i==0) r.axis->stopMotion(0);
+        if(cycle==1000 && i==1) r.axis->stopMotion(1);
+        if(cycle==1500 && i==1) r.axis->setEnable(true);
+        if(cycle==2000 && i==2) r.axis->moveAbsolutePosition(10.3,.2,1,1);
+        if(cycle==3000 && i==3) r.axis->moveVelocity(-.1,1,1);
+        if(cycle==4000 && i==3) r.axis->stopMotion(0);
+        r.physical+=r.axis->getAxisStatusDataPtr()->currentVelocitySetpoint*.001;
+        r.raw=static_cast<uint32_t>(std::llround(r.physical*1000));
+        r.axis->execute(true);
+        const auto *v=r.axis->getAxisStatusDataPtr();
+        std::cout<<"TRACE "<<cycle<<" "<<i<<" "<<v->currentPositionActual<<" "
+          <<v->currentPositionSetpoint<<" "<<v->currentVelocityActual<<" "
+          <<v->currentVelocitySetpoint<<" "<<r.axis->getEnable()<<" "
+          <<r.axis->getEnabled()<<" "<<r.axis->getBusy()<<" "<<r.axis->getExecute()
+          <<" "<<r.axis->getErrorID()<<" "<<r.axis->getMon()->getAtTarget()<<"\n";
+      }
+    }
+    return 0;
   }
   constexpr int batches=100, cycles=1000;
   double checksum=0;
@@ -116,6 +142,16 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
     result={'revisions':revisions,'axes':10,'sample_period_us':1000,
             'scope':'offline virtual motion axes only; no real EtherCAT/asyn transport'}
     for moving in (0,1):
+        traces={}
+        for mode in ('before','after'):
+            output=subprocess.check_output([str(binaries[mode]),str(moving),'1'],text=True)
+            traces[mode]=[line for line in output.splitlines() if line.startswith('TRACE ')]
+            if len(traces[mode])!=50000:
+                raise RuntimeError('Incomplete axis execution trace')
+        for index,(before,after) in enumerate(zip(traces['before'],traces['after'])):
+            if before!=after:
+                raise RuntimeError(f'Axis trace mismatch at {index}: {before} != {after}')
+        result['moving_trace' if moving else 'idle_trace']={'matched_axis_cycles':50000}
         samples={'before':[],'after':[]}
         checksums={}
         paired=[]

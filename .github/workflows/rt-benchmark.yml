@@ -22,4 +22,6 @@ jobs:
           lscpu
           g++ --version
       - name: Compare baseline and candidate
-        run: python3 tests/benchmark_typical_motion.py | tee benchmark.json
+        run: |
+          set -o pipefail
+          python3 tests/benchmark_typical_motion.py | tee benchmark.json
