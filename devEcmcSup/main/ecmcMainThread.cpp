@@ -58,6 +58,8 @@ extern int allowCallbackEpicsState;
 
 static unsigned int counter                          = 0;
 static ecmcThreadTiming::Window threadTimingWindow;
+// Cyclic-thread-only marker for the cycle whose duration is read next.
+static bool threadTimingCallbacks=false;
 // Fixed storage, no asyn publication from this object. Admission remains
 // closed until the independent sampler service is installed.
 
@@ -175,6 +177,7 @@ void updateAsynParams(int force) {
     }
 
     if (localAsynPort->getAllowRtThreadCom()) {
+      threadTimingCallbacks=true;
       localAsynPort->callParamCallbacks(ECMC_ASYN_DEFAULT_LIST,
                                         ECMC_ASYN_DEFAULT_ADDR);
 
@@ -490,6 +493,7 @@ void cyclic_task(void *usr) {
   (void)ecmcThreadTiming::mailbox();
 
   uint64_t samplerCycle = 0;
+  threadTimingCallbacks=false;
   ecmcLogBufferSetCyclicProducer(true);
   while (appModeCmd == ECMC_MODE_RUNTIME) {
     if (iocExitRequested.load(std::memory_order_acquire)) {
@@ -565,7 +569,7 @@ void cyclic_task(void *usr) {
 
     // The first iteration has no completed preceding cycle.
     if (samplerCycle) {
-      threadTimingWindow.recordExecution(threadDiag.exec_ns);
+      threadTimingWindow.recordExecution(threadDiag.exec_ns,threadTimingCallbacks);
       if (threadDiag.exec_ns > threadDiag.exec_max_ns) {
         threadDiag.exec_max_ns = threadDiag.exec_ns;
       }
@@ -573,6 +577,8 @@ void cyclic_task(void *usr) {
         threadDiag.exec_min_ns = threadDiag.exec_ns;
       }
     }
+
+    threadTimingCallbacks=false;
 
     if (threadDiag.sendperiod_ns > threadDiag.send_max_ns) {
       threadDiag.send_max_ns = threadDiag.sendperiod_ns;

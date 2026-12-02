@@ -17,19 +17,23 @@ int main() {
   assert(d.exec_min_ns==UINT32_MAX && d.exec_max_ns==0);
   d.exec_min_ns=10; d.exec_max_ns=100;
   w.recordExecution(10); assert(!w.tick(d,m));
-  w.recordExecution(100); assert(!w.tick(d,m));
+  w.recordExecution(100,true); assert(!w.tick(d,m));
   w.recordExecution(40); assert(w.tick(d,m));
   assert(d.exec_min_ns==UINT32_MAX && d.exec_max_ns==0);
   d.exec_min_ns=20; d.exec_max_ns=200;
   w.recordExecution(20); assert(!w.tick(d,m));
-  w.recordExecution(200); assert(!w.tick(d,m));
+  w.recordExecution(200,true); assert(!w.tick(d,m));
   w.recordExecution(80); assert(!w.tick(d,m));
   assert(d.exec_min_ns==20 && d.exec_max_ns==200); // full mailbox
   assert(m.take(s) && s.extrema[4]==10 && s.extrema[5]==100);
   assert(s.executionSum==150 && s.executionCount==3);
+  assert(s.callbackGroups[0].sum==50 && s.callbackGroups[0].count==2 && s.callbackGroups[0].maximum==40);
+  assert(s.callbackGroups[1].sum==100 && s.callbackGroups[1].count==1 && s.callbackGroups[1].maximum==100);
   w.recordExecution(100);
   assert(w.tick(d,m)); assert(m.take(s) && s.extrema[4]==20 && s.extrema[5]==200);
   assert(s.executionSum==400 && s.executionCount==4);
+  assert(s.callbackGroups[0].sum==200 && s.callbackGroups[0].count==3 && s.callbackGroups[0].maximum==100);
+  assert(s.callbackGroups[1].sum==200 && s.callbackGroups[1].count==1 && s.callbackGroups[1].maximum==200);
   d.latency_min_ns=1; d.latency_max_ns=2;
   d.period_min_ns=3; d.period_max_ns=4;
   d.exec_min_ns=5; d.exec_max_ns=6;
@@ -37,6 +41,7 @@ int main() {
   assert(w.tick(d,m,true) && m.take(s));
   for(unsigned i=0;i<s.extrema.size();++i) assert(s.extrema[i]==i+1);
   assert(s.executionCount==0 && s.executionSum==0);
+  for(const auto &g:s.callbackGroups) assert(g.count==0 && g.sum==0 && g.maximum==0);
   assert(!m.take(s));
 }
 ''')

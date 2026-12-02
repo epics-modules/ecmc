@@ -207,6 +207,18 @@ public:
     setIntegerParam(0, threadTimingParam_[7], 0);
     createRequiredParam("ecmc.thread.execute.avg", asynParamInt32, &threadTimingParam_[8]);
     setIntegerParam(0, threadTimingParam_[8], 0);
+    createRequiredParam("ecmc.thread.execute.noCallbacks.avg", asynParamInt32, &threadTimingParam_[9]);
+    setIntegerParam(0, threadTimingParam_[9], 0);
+    createRequiredParam("ecmc.thread.execute.noCallbacks.max", asynParamInt32, &threadTimingParam_[10]);
+    setIntegerParam(0, threadTimingParam_[10], 0);
+    createRequiredParam("ecmc.thread.execute.noCallbacks.count", asynParamInt32, &threadTimingParam_[11]);
+    setIntegerParam(0, threadTimingParam_[11], 0);
+    createRequiredParam("ecmc.thread.execute.callbacks.avg", asynParamInt32, &threadTimingParam_[12]);
+    setIntegerParam(0, threadTimingParam_[12], 0);
+    createRequiredParam("ecmc.thread.execute.callbacks.max", asynParamInt32, &threadTimingParam_[13]);
+    setIntegerParam(0, threadTimingParam_[13], 0);
+    createRequiredParam("ecmc.thread.execute.callbacks.count", asynParamInt32, &threadTimingParam_[14]);
+    setIntegerParam(0, threadTimingParam_[14], 0);
     createRequiredParam("RTLOG_PLC_DIAG_CMD", asynParamInt32, &plcDiagCmd_);
     createRequiredParam("RTLOG_PLC_DIAG_STAT", asynParamInt32, &plcDiagStat_);
     createRequiredParam("RTLOG_PLC_DIAG_DATA", asynParamInt8Array, &plcDiagData_);
@@ -899,7 +911,7 @@ public:
   }
 
 private:
-  int threadTimingParam_[9]{};
+  int threadTimingParam_[15]{};
   void publishThreadTiming() {
     ecmcThreadTiming::Snapshot sample;
     if (!ecmcThreadTiming::mailbox().take(sample)) return;
@@ -908,6 +920,13 @@ private:
     // Division is deliberately confined to the non-RT logger thread.
     if (sample.executionCount)
       setIntegerParam(0,threadTimingParam_[8],static_cast<int32_t>(sample.executionSum/sample.executionCount));
+    for (unsigned group=0;group<sample.callbackGroups.size();++group) {
+      const auto &stats=sample.callbackGroups[group];
+      const unsigned base=9+3*group;
+      setIntegerParam(0,threadTimingParam_[base],stats.count ? static_cast<int32_t>(stats.sum/stats.count) : 0);
+      setIntegerParam(0,threadTimingParam_[base+1],static_cast<int32_t>(stats.maximum));
+      setIntegerParam(0,threadTimingParam_[base+2],static_cast<int32_t>(std::min<uint64_t>(stats.count,INT32_MAX)));
+    }
     callParamCallbacks(0);
   }
   int plcDiagCmd_=0, plcDiagStat_=0, plcDiagData_=0;
