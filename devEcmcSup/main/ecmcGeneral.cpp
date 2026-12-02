@@ -13,6 +13,7 @@
 #include "ecmcGeneral.h"
 #include "ecmcIoConfig.h"
 #include "ecmcRtLogger.h"
+#include "ecmcRtLoggerPortDriver.h"
 
 
 // TODO: REMOVE GLOBALS
@@ -205,6 +206,7 @@ int controllerErrorReset() {
 
   if (errorCodeBackup != getControllerError()) {
     controllerErrorMsg = getErrorString(controllerError);
+    ecmcRtLoggerPortDriverSetMcuError(controllerError);
     mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_ID_ID]->refreshParamRT(1);
     mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID]->refreshParamRT(1,
                                                                     (uint8_t *)controllerErrorMsg,

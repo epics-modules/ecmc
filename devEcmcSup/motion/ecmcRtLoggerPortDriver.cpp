@@ -16,6 +16,7 @@
 #include "ecmcThreadTiming.h"
 #include "ecmcAxisDiagnosticText.h"
 #include "ecmcError.h"
+#include "ecmcErrorsList.h"
 
 #include <algorithm>
 #include <atomic>
@@ -36,6 +37,9 @@
 #include "ecmcRtLogger.h"
 
 namespace {
+static_assert(ATOMIC_INT_LOCK_FREE == 2, "MCU diagnostics require lock-free int atomics");
+std::atomic<int> mcuError{ERROR_MAIN_IN_STARTUP_PHASE};
+std::atomic<int> mcuThreadStatus{0};
 struct DomainFailPublication {
   int master=0, domain=0, param=-1;
   ecmcEcDiag::Counter counter;
@@ -151,9 +155,9 @@ public:
   explicit ecmcRtLoggerPortDriver(const char *portName)
     : asynPortDriver(portName,
                      std::max(std::max(ECMC_MAX_AXES, EC_MAX_SLAVES), ecmcPlcDiagnostic::count),
-                     asynInt32Mask | asynInt64Mask | asynFloat64Mask | asynOctetMask | asynInt8ArrayMask |
+                     asynInt32Mask | asynInt64Mask | asynFloat64Mask | asynOctetMask | asynUInt32DigitalMask | asynInt8ArrayMask |
                        asynDrvUserMask,
-                     asynInt32Mask | asynInt64Mask | asynFloat64Mask | asynOctetMask | asynInt8ArrayMask,
+                     asynInt32Mask | asynInt64Mask | asynFloat64Mask | asynOctetMask | asynUInt32DigitalMask | asynInt8ArrayMask,
                      0,
                      1,
                      0,
@@ -316,6 +320,9 @@ public:
     setIntegerParam(0, threadTimingParam_[55], 0);
     createRequiredParam("ecmc.thread.asyn.workload.80plus.dispatch.count", asynParamInt32, &threadTimingParam_[56]);
     setIntegerParam(0, threadTimingParam_[56], 0);
+    createRequiredParam("ecmc.error.msg", asynParamInt8Array, &mcuErrorMsgParam_);
+    createRequiredParam("ecmc.thread.status", asynParamUInt32Digital, &mcuThreadStatusParam_);
+    setUIntDigitalParam(0, mcuThreadStatusParam_, 0, 0xffffffffu);
     createRequiredParam("RTLOG_PLC_DIAG_CMD", asynParamInt32, &plcDiagCmd_);
     createRequiredParam("RTLOG_PLC_DIAG_STAT", asynParamInt32, &plcDiagStat_);
     createRequiredParam("RTLOG_PLC_DIAG_DATA", asynParamInt8Array, &plcDiagData_);
@@ -556,6 +563,13 @@ public:
 
   asynStatus readInt8Array(asynUser *user, epicsInt8 *value,
                            size_t max, size_t *actual) override {
+    if (user && user->reason == mcuErrorMsgParam_) {
+      if (!value || !actual) return asynError;
+      const char *message = ecmcError::convertErrorIdToString(mcuError.load(std::memory_order_relaxed));
+      *actual = std::min(max, strlen(message));
+      memcpy(value, message, *actual);
+      return asynSuccess;
+    }
     if (user && user->reason == plcDiagData_) {
       int addr=0;
       if (getAddress(user,&addr)) return asynError;
@@ -1008,6 +1022,7 @@ public:
   }
 
   void service() {
+    publishMcuDiagnostics();
     publishDomainFailCounters();
     publishThreadTiming();
     publishPlcProfiles();
@@ -1033,6 +1048,25 @@ public:
   }
 
 private:
+  int mcuErrorMsgParam_ = 0, mcuThreadStatusParam_ = 0;
+  int publishedMcuError_ = ERROR_MAIN_IN_STARTUP_PHASE;
+  int publishedMcuThreadStatus_ = 0;
+  bool mcuErrorPublished_ = false;
+  void publishMcuDiagnostics() {
+    const int error = mcuError.load(std::memory_order_relaxed);
+    if (!mcuErrorPublished_ || error != publishedMcuError_) {
+      const char *message = ecmcError::convertErrorIdToString(error);
+      if (doCallbacksInt8Array(reinterpret_cast<epicsInt8 *>(const_cast<char *>(message)),
+                               strlen(message), mcuErrorMsgParam_, 0) == asynSuccess) {
+        publishedMcuError_ = error;
+        mcuErrorPublished_ = true;
+      }
+    }
+    const int status = mcuThreadStatus.load(std::memory_order_relaxed);
+    if (status != publishedMcuThreadStatus_ &&
+        setUIntDigitalParam(0, mcuThreadStatusParam_, status, 0xffffffffu) == asynSuccess &&
+        callParamCallbacks(0) == asynSuccess) publishedMcuThreadStatus_ = status;
+  }
   void publishDomainFailCounters() {
     for (auto *node=domainFailHead.load(std::memory_order_acquire);node;node=node->next) {
       const int value=node->counter.load();
@@ -1779,6 +1813,14 @@ int ecmcRtLoggerPortDriverGetCountEnableCommands(int axisIndex) {
     return 0;
   }
   return countEnableCommands_[axisIndex].load(std::memory_order_acquire);
+}
+
+void ecmcRtLoggerPortDriverSetMcuError(int error) {
+  mcuError.store(error, std::memory_order_relaxed);
+}
+
+void ecmcRtLoggerPortDriverSetMcuThreadStatus(int status) {
+  mcuThreadStatus.store(status, std::memory_order_relaxed);
 }
 
 void ecmcRtLoggerPortDriverService() {

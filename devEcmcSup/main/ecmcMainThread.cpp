@@ -44,6 +44,7 @@
 #include "ecmcIoConfig.h"
 #include "ecmcMotion.h"
 #include "ecmcRtLogger.h"
+#include "ecmcRtLoggerPortDriver.h"
 #include "ecmcPLC.h"
 #include "ecmcMisc.h"
 #include "ecmcAsynPortDriver.h"
@@ -159,6 +160,7 @@ void updateAsynParams(int force) {
 
   if ((controllerErrorOld != controllerError) || force) { // update on change
     controllerErrorMsg = getErrorString(controllerError);
+    ecmcRtLoggerPortDriverSetMcuError(controllerError);
     errorCode          =
       mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_ID_ID]->refreshParamRT(1);
     errorCode =
@@ -1034,6 +1036,7 @@ int lockMem(int size) {
     // Memlock OK
     threadDiag.status = threadDiag.status | 0x2;
   }
+  ecmcRtLoggerPortDriverSetMcuThreadStatus(threadDiag.status);
   mainAsynParams[ECMC_ASYN_MAIN_PAR_STATUS_ID]->refreshParamRT(1);
 
   /* Touch each page in this piece of memory to get it mapped into RAM
@@ -1069,7 +1072,8 @@ int startRTthread() {
       "ERROR: Can't create high priority thread, fallback to low priority\n");
     prio              = ECMC_PRIO_LOW;
     threadDiag.status = 0;
-    mainAsynParams[ECMC_ASYN_MAIN_PAR_STATUS_ID]->refreshParamRT(1);
+    ecmcRtLoggerPortDriverSetMcuThreadStatus(threadDiag.status);
+  mainAsynParams[ECMC_ASYN_MAIN_PAR_STATUS_ID]->refreshParamRT(1);
     if (epicsThreadCreate(ECMC_RT_THREAD_NAME, prio, ECMC_STACK_SIZE,
                           cyclic_task, NULL) == NULL) {
       LOGERR("ERROR: Failed to create cyclic task thread (0x%x).\n",
@@ -1078,7 +1082,8 @@ int startRTthread() {
     }
   } else {
     threadDiag.status = 1;
-    mainAsynParams[ECMC_ASYN_MAIN_PAR_STATUS_ID]->refreshParamRT(1);
+    ecmcRtLoggerPortDriverSetMcuThreadStatus(threadDiag.status);
+  mainAsynParams[ECMC_ASYN_MAIN_PAR_STATUS_ID]->refreshParamRT(1);
     LOGINFO4("INFO:\t\tCreated high priority thread for cyclic task\n");
   }
 
@@ -1264,6 +1269,7 @@ int setAppModeRun(int mode) {
   if (asynPort) {
   asynPort->setAllowRtThreadCom(true);
 
+    ecmcRtLoggerPortDriverSetMcuThreadStatus(threadDiag.status);
     mainAsynParams[ECMC_ASYN_MAIN_PAR_STATUS_ID]->refreshParam(1);
     asynPort->callParamCallbacks(ECMC_ASYN_DEFAULT_LIST,
                                  ECMC_ASYN_DEFAULT_ADDR);

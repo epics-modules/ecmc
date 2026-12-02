@@ -36,6 +36,8 @@ struct ecmcEcTimingDiag {
 
 void ecmcRtLoggerPortDriverSetAxisStatusText(int axis, int error, int warning, int interlock, int ignored);
 void ecmcRtLoggerPortDriverSetAxisMotorMessage(int axis, const char *message);
+void ecmcRtLoggerPortDriverSetMcuError(int error);
+void ecmcRtLoggerPortDriverSetMcuThreadStatus(int status);
 int         ecmcRtLoggerPortDriverStart();
 void        ecmcRtLoggerPortDriverPublishMessage(int level,
                                                  int sourceType,
