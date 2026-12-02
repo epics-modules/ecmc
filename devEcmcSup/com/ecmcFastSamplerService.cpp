@@ -94,6 +94,8 @@ public:
     add("SAMPLER_STATE",asynParamInt32,state_);
     add("SAMPLER_DIVISOR",asynParamInt32,divisor_);
     add("SAMPLER_SAMPLES",asynParamInt32,samples_);
+    add("SAMPLER_FRAME_MODE",asynParamInt32,frameMode_);
+    setIntegerParam(frameMode_,0);
     add("SAMPLER_PUBLISH_RATE",asynParamInt32,publishRate_);
     add("SAMPLER_PUBLISH_RATE_ACT",asynParamFloat64,publishRateAct_);
     add("SAMPLER_SEQUENCE",asynParamFloat64,sequence_);
@@ -106,6 +108,7 @@ public:
     for (unsigned i=0;i<Core::MaxChannels;++i) {
       add(("SAMPLER_SOURCE"+std::to_string(i+1)).c_str(),asynParamOctet,source_[i]);
       add(("SAMPLER_DATA"+std::to_string(i+1)).c_str(),asynParamFloat64Array,data_[i]);
+      add(("SAMPLER_FRAME"+std::to_string(i+1)).c_str(),asynParamFloat64Array,frame_[i]);
       setStringParam(source_[i],"");
     }
     setIntegerParam(divisor_,1);
@@ -142,6 +145,11 @@ public:
     // Never acquire the main asyn port lock from the sampler.
     if (u->reason==cmd_ && value==1) return arm();
     std::lock_guard<std::mutex> lock(control);
+    if (u->reason==frameMode_) {
+      if (value<0 || value>1 || !prepareIdle()) return asynError;
+      frameModeValue_=value;
+      return setIntegerParam(frameMode_,value);
+    }
     if (u->reason==divisor_ || u->reason==publishRate_) {
       if (value<=0 || value>(u->reason==divisor_?65536:100) || !prepareIdle()) return asynError;
       if (u->reason==divisor_) divisorValue_=value;
@@ -189,6 +197,7 @@ private:
     publishRateActValue_=rate/samples;
     countValue_=0; sequenceValue_=-1; firstCycleValue_=0; droppedValue_=0;
     latestCount_.fill(0);
+    frameCount_.fill(0);
     sessionValue_=sessionValue_==INT32_MAX?1:sessionValue_+1;
     streamActive_=true;
     wakePublisher.notify_one();
@@ -208,6 +217,7 @@ public:
     else if (u->reason==samples_) *value=samplesValue_;
     else if (u->reason==divisor_) *value=divisorValue_;
     else if (u->reason==publishRate_) *value=publishRateValue_;
+    else if (u->reason==frameMode_) *value=frameModeValue_;
     else return asynError;
     return asynSuccess;
   }
@@ -227,6 +237,12 @@ public:
     std::lock_guard<std::mutex> lock(control);
     *actual=0;
     for (unsigned i=0;i<Core::MaxChannels;++i) {
+      if (u->reason==frame_[i]) {
+        if (max<frameCount_[i]) return asynError;
+        std::copy_n(frames_[i].data(),frameCount_[i],value);
+        *actual=frameCount_[i];
+        return asynSuccess;
+      }
       if (u->reason!=data_[i]) continue;
       if (max<latestCount_[i]) return asynError;
       std::copy_n(latest_[i].data(),latestCount_[i],value);
@@ -264,6 +280,8 @@ private:
         continue;
       }
       const unsigned channels=activeChannels_;
+      const bool framed=frameModeValue_!=0;
+      const double session=sessionValue_, divisor=divisorValue_, rate=rateValue_;
       const auto slots=activeSlots_;
       const auto start=Clock::now();
       const double interval=1./publishRateActValue_;
@@ -285,8 +303,18 @@ private:
             std::lock_guard<std::mutex> guard(control);
             std::copy_n(block->data[c].data(),block->samples,latest_[slot].data());
             latestCount_[slot]=block->samples;
+            if (framed) {
+              auto &a=frames_[slot];
+              a[0]=session; a[1]=static_cast<double>(block->sequence);
+              a[2]=static_cast<double>(block->firstCycle); a[3]=rate;
+              a[4]=divisor; a[5]=static_cast<double>(block->dropped);
+              std::copy_n(block->data[c].data(),block->samples,a.data()+6);
+              frameCount_[slot]=block->samples+6;
+            }
           }
-          doCallbacksFloat64Array(latest_[slot].data(),block->samples,data_[slot],0);
+          // Select one callback format per session to keep callback load bounded.
+          if (framed) doCallbacksFloat64Array(frames_[slot].data(),block->samples+6,frame_[slot],0);
+          else doCallbacksFloat64Array(latest_[slot].data(),block->samples,data_[slot],0);
         }
         unlock();
       }
@@ -298,7 +326,11 @@ private:
     if (createParam(name,type,&id)!=asynSuccess) throw std::runtime_error(name);
   }
   int cmd_,state_,divisor_,samples_,count_,session_,rate_,invalid_;
-  int publishRate_,publishRateAct_,sequence_,firstCycle_,dropped_;
+  int publishRate_,publishRateAct_,sequence_,firstCycle_,dropped_,frameMode_;
+  int frameModeValue_=0;
+  std::array<int,Core::MaxChannels> frame_{};
+  std::array<unsigned,Core::MaxChannels> frameCount_{};
+  std::array<std::array<double,4102>,Core::MaxChannels> frames_{};
   std::array<int,Core::MaxChannels> source_{},data_{};
   std::array<std::string,Core::MaxChannels> names_{};
   int divisorValue_=1,samplesValue_=0,sessionValue_=0,publishRateValue_=20;
