@@ -342,7 +342,11 @@ int ecmcAsynDataItem::refreshParam(int force, uint8_t *data, size_t bytes) {
     break;
   }
 
-  asynUpdateCycleCounter_ = 0;
+  // Forced publications are extra updates, not periodic ticks, for seeded items.
+  // Keep legacy counter reset for all non-staggered items.
+  if (!force || !preserveRefreshPhase_ || sampleTimeCycles <= 1) {
+    asynUpdateCycleCounter_ = 0;
+  }
 
   if (stat != asynSuccess) {
     asynPrint(
@@ -474,6 +478,7 @@ void ecmcAsynDataItem::seedSlaveRefreshPhase() {
   }
   // Same group and sample interval get the same initial phase.
   asynUpdateCycleCounter_=group % static_cast<unsigned>(cycles);
+  preserveRefreshPhase_=true;
 }
 
 int32_t ecmcAsynDataItem::getSampleTimeCycles() {

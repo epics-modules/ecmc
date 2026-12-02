@@ -61,6 +61,7 @@ struct ecmcAsynDataItem {
     bool cmdInt64ToFloat64=false,cmdUint64ToFloat64=false,
       cmdUint32ToFloat64=false,cmdFloat64ToInt32=false; } paramInfo_;
   int asynUpdateCycleCounter_=0, arrayCheckSize_=0, subscribers=0;
+  bool preserveRefreshPhase_=false;
   size_t ecmcMaxSize_=16, subscriberBytes=0;
   explicit ecmcAsynDataItem(Port *p):asynPortDriver_(p) {}
   void refresh() { ++subscribers; subscriberBytes=dataItem_.dataSize; asynPortDriver_->trace.push_back(0xff); }
@@ -101,7 +102,31 @@ template<class T> void check(asynParamType type,int dt,T value,size_t bytes,unsi
   }
   }
 }
+void checkPhase() {
+  for (int period : {2, 5, 10, 20, 100}) {
+    for (int phase=0; phase<period; ++phase) {
+      Port p,q;
+      ecmcAsynDataItem a(&p),b(&q);
+      a.paramInfo_.sampleTimeCycles=b.paramInfo_.sampleTimeCycles=period;
+      a.asynUpdateCycleCounter_=b.asynUpdateCycleCounter_=phase;
+      a.preserveRefreshPhase_=true;
+      double value=1.25;
+      auto *data=reinterpret_cast<uint8_t*>(&value);
+      for (int cycle=0; cycle<3*period; ++cycle) {
+        if (cycle%3==0) {
+          const int before=a.asynUpdateCycleCounter_;
+          assert(a.refreshParam(1,data,sizeof(value))==0);
+          assert(a.asynUpdateCycleCounter_==before);
+        }
+        assert(a.refreshParam(0,data,sizeof(value))==
+               b.refreshParam(0,data,sizeof(value)));
+        assert(a.asynUpdateCycleCounter_==b.asynUpdateCycleCounter_);
+      }
+    }
+  }
+}
 int main() {
+  checkPhase();
   check(asynParamFloat64,ECMC_EC_OTHER,1.25,8,0);
   check(asynParamFloat64,ECMC_EC_OTHER,-123.75,8,8);
   check(asynParamFloat64,ECMC_EC_OTHER,int64_t(-123456789),8,1);

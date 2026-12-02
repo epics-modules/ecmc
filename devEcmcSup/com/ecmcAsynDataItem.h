@@ -135,7 +135,7 @@ public:
   char*          getDtyp();
   char*          getRecordType();
   char*          getRecordName();
-  // Startup-only: seed periodic scalar refresh phase for an EtherCAT slave.
+  // Startup-only: seed periodic scalar refresh phase for a slave or axis.
   void seedSlaveRefreshPhase();
   int32_t        getSampleTimeCycles();
   double         getSampleTimeMs();
@@ -231,6 +231,7 @@ private:
                               asynParamType asynParType,
                               void         *userObj);
   bool useExeCmdFunc_;
+  bool preserveRefreshPhase_ = false; // Startup opt-in; adjacent to existing bool.
   void *exeCmdUserObj_;
 
   // Baseclass virtuals from ecmcDataItem class
