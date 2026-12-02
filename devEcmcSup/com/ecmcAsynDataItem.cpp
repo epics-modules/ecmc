@@ -456,12 +456,24 @@ void ecmcAsynDataItem::seedSlaveRefreshPhase() {
     return;
   }
   int master=-1,slave=-1,used=0;
-  if (sscanf(paramInfo_.name,"ec%d.s%d.%n",&master,&slave,&used)!=2 ||
-      used<=0 || master<0 || slave<0 || !paramInfo_.name[used]) return;
-  // Same master/slave and sample interval get the same initial phase.
-  const unsigned phase=(static_cast<unsigned>(slave)+
-                        3u*static_cast<unsigned>(master)) % static_cast<unsigned>(cycles);
-  asynUpdateCycleCounter_=phase;
+  unsigned group;
+  if (sscanf(paramInfo_.name,"ec%d.s%d.%n",&master,&slave,&used)==2 &&
+      used>0 && master>=0 && slave>=0 && paramInfo_.name[used]) {
+    const char *enabled=getenv("ECMC_ASYN_STAGGER_SLAVES");
+    if (!enabled || strcmp(enabled,"1")!=0) return;
+    group=static_cast<unsigned>(slave)+3u*static_cast<unsigned>(master);
+  } else {
+    const char *enabled=getenv("ECMC_ASYN_STAGGER_AXES");
+    if (!enabled || strcmp(enabled,"1")!=0) return;
+    int axis=-1;
+    used=0;
+    if (sscanf(paramInfo_.name,ECMC_AX_STR "%d.%n",&axis,&used)!=1 ||
+        used<=0 || axis<0 || !paramInfo_.name[used]) return;
+    // Offset axis groups relative to the slave groups.
+    group=static_cast<unsigned>(axis)+1u;
+  }
+  // Same group and sample interval get the same initial phase.
+  asynUpdateCycleCounter_=group % static_cast<unsigned>(cycles);
 }
 
 int32_t ecmcAsynDataItem::getSampleTimeCycles() {
