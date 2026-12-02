@@ -2,6 +2,7 @@
 #define ECMC_FAST_SAMPLER_BINDING_H
 #include "ecmcDataAccess.h"
 #include "ecmcFastSampler.h"
+#include "ecmcStreamBuffer.h"
 
 // Non-RT owner of one immutable capture configuration. Source storage and
 // descriptor mutations must be excluded by the caller for the entire capture.
@@ -11,6 +12,7 @@ template <std::size_t Capacity>
 class ecmcFastSamplerBinding {
 public:
   using Core = ecmcFastSampler<Capacity>;
+  using Stream = ecmcStreamBuffer<(Capacity < 4096 ? Capacity : 4096)>;
   enum Mode { Numeric, Bit };
   struct Binding {
     std::shared_ptr<const ecmcDataAccess> access;
@@ -25,7 +27,7 @@ public:
   // Called only under the existing source/configuration exclusion.
   bool arm(const Bindings &bindings, unsigned channels, unsigned divisor,
            unsigned samples, unsigned timeoutCycles) {
-    if (core_.state()!=Core::Idle || !channels || channels>Core::MaxChannels)
+    if (state()!=Core::Idle || !channels || channels>Core::MaxChannels)
       return false;
     for (unsigned i=0;i<channels;++i)
       if (!supported(bindings[i])) return false;
@@ -40,15 +42,78 @@ public:
     return false;
   }
 
-  void sampleRT(uint64_t cycle) noexcept { core_.sampleRT(cycle); }
-  void runtimeExitRT() noexcept { core_.runtimeExitRT(); }
-  void requestStop() noexcept { core_.requestStop(); }
-  typename Core::State state() const noexcept { return core_.state(); }
-  bool result(typename Core::Result &out) const noexcept { return core_.result(out); }
-  const double *channel(unsigned i) const noexcept { return core_.channel(i); }
+  // Non-RT, with runtime admission closed to sampling. The consumer
+  // must release all acquired blocks before rearming.
+  bool armStream(const Bindings &bindings, unsigned channels,
+                 unsigned divisor, unsigned samples) {
+    if (state()!=Core::Idle || !channels || channels>Core::MaxChannels ||
+        !divisor) return false;
+    for (unsigned i=0;i<channels;++i)
+      if (!supported(bindings[i])) return false;
+    if (!stream_.configure(channels,samples)) return false;
+    bindings_=bindings;
+    streamDivisor_=divisor;
+    streamCountdown_=0;
+    streamInvalid_=Core::MaxChannels;
+    streamStop_.store(false,std::memory_order_relaxed);
+    streaming_=true;
+    streamState_.store(Core::Armed,std::memory_order_release);
+    return true;
+  }
+  void sampleRT(uint64_t cycle) noexcept {
+    if (!streaming_) { core_.sampleRT(cycle); return; }
+    if (streamStop_.load(std::memory_order_acquire)) {
+      streamState_.store(Core::Stopped,std::memory_order_release);
+      return;
+    }
+    streamState_.store(Core::Running,std::memory_order_relaxed);
+    if (streamCountdown_) { --streamCountdown_; return; }
+    streamCountdown_=streamDivisor_-1;
+    if (!stream_.sample(cycle,[this](unsigned i,double &v) noexcept {
+          if (read(&bindings_[i],v) && std::isfinite(v)) return true;
+          streamInvalid_=i;
+          return false;
+        }))
+      streamState_.store(Core::Invalid,std::memory_order_release);
+  }
+  void runtimeExitRT() noexcept {
+    if (!streaming_) { core_.runtimeExitRT(); return; }
+    const auto s=state();
+    if (s==Core::Armed || s==Core::Running)
+      streamState_.store(Core::Stopped,std::memory_order_release);
+  }
+  void requestStop() noexcept {
+    if (streaming_) streamStop_.store(true,std::memory_order_release);
+    else core_.requestStop();
+  }
+  typename Core::State state() const noexcept {
+    return streaming_ ? static_cast<typename Core::State>(
+      streamState_.load(std::memory_order_acquire)) : core_.state();
+  }
+  bool result(typename Core::Result &out) const noexcept {
+    if (!streaming_) return core_.result(out);
+    const auto s=state();
+    if (s!=Core::Stopped && s!=Core::Invalid) return false;
+    out={s,0,0,streamDivisor_,0,streamInvalid_};
+    return true;
+  }
+  const double *channel(unsigned i) const noexcept {
+    return streaming_ ? nullptr : core_.channel(i);
+  }
+  const typename Stream::Block *acquireBlock() noexcept {
+    return streaming_ ? stream_.acquire() : nullptr;
+  }
+  void releaseBlock() noexcept { if (streaming_) stream_.release(); }
   bool release() noexcept {
-    if (!core_.release()) return false;
-    bindings_=Bindings{}; // shared ownership released only off RT
+    if (streaming_) {
+      const auto s=state();
+      if (s!=Core::Stopped && s!=Core::Invalid) return false;
+      // All non-RT operations are serialized by the owner, which must
+      // finish publishing and release the acquired slot before reset.
+      streaming_=false;
+      streamState_.store(Core::Idle,std::memory_order_relaxed);
+    } else if (!core_.release()) return false;
+    bindings_=Bindings{};
     return true;
   }
 
@@ -90,5 +155,10 @@ private:
   }
   Bindings bindings_{};
   Core core_{};
+  Stream stream_{};
+  bool streaming_=false;
+  unsigned streamDivisor_=1,streamCountdown_=0,streamInvalid_=Core::MaxChannels;
+  std::atomic<unsigned> streamState_{Core::Idle};
+  std::atomic<bool> streamStop_{false};
 };
 #endif
