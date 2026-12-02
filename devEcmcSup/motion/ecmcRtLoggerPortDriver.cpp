@@ -243,6 +243,66 @@ public:
     setIntegerParam(0, threadTimingParam_[25], 0);
     createRequiredParam("ecmc.thread.asyn.scalar.busy.max", asynParamInt32, &threadTimingParam_[26]);
     setIntegerParam(0, threadTimingParam_[26], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.0to9.count", asynParamInt32, &threadTimingParam_[27]);
+    setIntegerParam(0, threadTimingParam_[27], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.0to9.execute.avg", asynParamInt32, &threadTimingParam_[28]);
+    setIntegerParam(0, threadTimingParam_[28], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.0to9.execute.max", asynParamInt32, &threadTimingParam_[29]);
+    setIntegerParam(0, threadTimingParam_[29], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.0to9.dispatch.avg", asynParamInt32, &threadTimingParam_[30]);
+    setIntegerParam(0, threadTimingParam_[30], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.0to9.dispatch.max", asynParamInt32, &threadTimingParam_[31]);
+    setIntegerParam(0, threadTimingParam_[31], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.0to9.dispatch.count", asynParamInt32, &threadTimingParam_[32]);
+    setIntegerParam(0, threadTimingParam_[32], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.10to19.count", asynParamInt32, &threadTimingParam_[33]);
+    setIntegerParam(0, threadTimingParam_[33], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.10to19.execute.avg", asynParamInt32, &threadTimingParam_[34]);
+    setIntegerParam(0, threadTimingParam_[34], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.10to19.execute.max", asynParamInt32, &threadTimingParam_[35]);
+    setIntegerParam(0, threadTimingParam_[35], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.10to19.dispatch.avg", asynParamInt32, &threadTimingParam_[36]);
+    setIntegerParam(0, threadTimingParam_[36], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.10to19.dispatch.max", asynParamInt32, &threadTimingParam_[37]);
+    setIntegerParam(0, threadTimingParam_[37], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.10to19.dispatch.count", asynParamInt32, &threadTimingParam_[38]);
+    setIntegerParam(0, threadTimingParam_[38], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.20to49.count", asynParamInt32, &threadTimingParam_[39]);
+    setIntegerParam(0, threadTimingParam_[39], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.20to49.execute.avg", asynParamInt32, &threadTimingParam_[40]);
+    setIntegerParam(0, threadTimingParam_[40], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.20to49.execute.max", asynParamInt32, &threadTimingParam_[41]);
+    setIntegerParam(0, threadTimingParam_[41], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.20to49.dispatch.avg", asynParamInt32, &threadTimingParam_[42]);
+    setIntegerParam(0, threadTimingParam_[42], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.20to49.dispatch.max", asynParamInt32, &threadTimingParam_[43]);
+    setIntegerParam(0, threadTimingParam_[43], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.20to49.dispatch.count", asynParamInt32, &threadTimingParam_[44]);
+    setIntegerParam(0, threadTimingParam_[44], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.50to79.count", asynParamInt32, &threadTimingParam_[45]);
+    setIntegerParam(0, threadTimingParam_[45], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.50to79.execute.avg", asynParamInt32, &threadTimingParam_[46]);
+    setIntegerParam(0, threadTimingParam_[46], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.50to79.execute.max", asynParamInt32, &threadTimingParam_[47]);
+    setIntegerParam(0, threadTimingParam_[47], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.50to79.dispatch.avg", asynParamInt32, &threadTimingParam_[48]);
+    setIntegerParam(0, threadTimingParam_[48], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.50to79.dispatch.max", asynParamInt32, &threadTimingParam_[49]);
+    setIntegerParam(0, threadTimingParam_[49], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.50to79.dispatch.count", asynParamInt32, &threadTimingParam_[50]);
+    setIntegerParam(0, threadTimingParam_[50], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.80plus.count", asynParamInt32, &threadTimingParam_[51]);
+    setIntegerParam(0, threadTimingParam_[51], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.80plus.execute.avg", asynParamInt32, &threadTimingParam_[52]);
+    setIntegerParam(0, threadTimingParam_[52], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.80plus.execute.max", asynParamInt32, &threadTimingParam_[53]);
+    setIntegerParam(0, threadTimingParam_[53], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.80plus.dispatch.avg", asynParamInt32, &threadTimingParam_[54]);
+    setIntegerParam(0, threadTimingParam_[54], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.80plus.dispatch.max", asynParamInt32, &threadTimingParam_[55]);
+    setIntegerParam(0, threadTimingParam_[55], 0);
+    createRequiredParam("ecmc.thread.asyn.workload.80plus.dispatch.count", asynParamInt32, &threadTimingParam_[56]);
+    setIntegerParam(0, threadTimingParam_[56], 0);
     createRequiredParam("RTLOG_PLC_DIAG_CMD", asynParamInt32, &plcDiagCmd_);
     createRequiredParam("RTLOG_PLC_DIAG_STAT", asynParamInt32, &plcDiagStat_);
     createRequiredParam("RTLOG_PLC_DIAG_DATA", asynParamInt8Array, &plcDiagData_);
@@ -935,7 +995,7 @@ public:
   }
 
 private:
-  int threadTimingParam_[27]{};
+  int threadTimingParam_[57]{};
   void publishThreadTiming() {
     ecmcThreadTiming::Snapshot sample;
     if (!ecmcThreadTiming::mailbox().take(sample)) return;
@@ -964,6 +1024,16 @@ private:
       count(p.cycles[1]),avg(p.cycles[1]),static_cast<int32_t>(p.cycles[1].maximum)};
     for(unsigned i=0;i<sizeof(values)/sizeof(values[0]);++i)
       setIntegerParam(0,threadTimingParam_[15+i],values[i]);
+    for(unsigned i=0;i<p.workload.size();++i) {
+      const auto &b=p.workload[i];
+      const unsigned base=27+6*i;
+      setIntegerParam(0,threadTimingParam_[base],count(b.execution));
+      setIntegerParam(0,threadTimingParam_[base+1],avg(b.execution));
+      setIntegerParam(0,threadTimingParam_[base+2],static_cast<int32_t>(b.execution.maximum));
+      setIntegerParam(0,threadTimingParam_[base+3],avg(b.dispatch));
+      setIntegerParam(0,threadTimingParam_[base+4],static_cast<int32_t>(b.dispatch.maximum));
+      setIntegerParam(0,threadTimingParam_[base+5],count(b.dispatch));
+    }
     callParamCallbacks(0);
   }
   int plcDiagCmd_=0, plcDiagStat_=0, plcDiagData_=0;

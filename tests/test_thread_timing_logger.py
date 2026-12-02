@@ -58,6 +58,40 @@ int main() {
   assert(s.executionCount==0 && s.executionSum==0);
   for(const auto &g:s.callbackGroups) assert(g.count==0 && g.sum==0 && g.maximum==0);
   assert(!m.take(s));
+  // Exact bucket boundaries, dispatch denominator, and disabled profiling.
+  const uint32_t edges[]={0,9,10,19,20,49,50,79,80,UINT32_MAX};
+  AsynProfile p;
+  p.record(100,80,true,20);
+  assert(p.workload[4].execution.count==0);
+  p.enabled=true;
+  for(unsigned i=0;i<10;++i) {
+    assert(workloadBucket(edges[i])==i/2);
+    p.record(100+i,edges[i],i%2==0,20+i);
+  }
+  for(unsigned i=0;i<5;++i) {
+    const auto &b=p.workload[i];
+    assert(b.execution.count==2 && b.execution.sum==201+4*i);
+    assert(b.execution.maximum==101+2*i);
+    assert(b.dispatch.count==1 && b.dispatch.sum==20+2*i);
+  }
+  p.reset();
+  assert(p.enabled);
+  for(const auto &b:p.workload) assert(b.execution.count==0 && b.dispatch.count==0);
+  // A full mailbox must retain workload statistics until accepted.
+  w.configure(1,d);
+  w.profile.enabled=true;
+  w.profile.record(100,9,true,10);
+  assert(w.tick(d,m));
+  w.profile.record(200,80,true,50);
+  assert(!w.tick(d,m));
+  w.profile.record(300,90,false,0);
+  assert(m.take(s) && s.profile.workload[0].execution.count==1);
+  assert(w.tick(d,m) && m.take(s));
+  assert(s.profile.workload[4].execution.count==2);
+  assert(s.profile.workload[4].execution.sum==500);
+  assert(s.profile.workload[4].dispatch.count==1);
+  assert(s.profile.workload[4].dispatch.maximum==50);
+  assert(w.profile.workload[4].execution.count==0);
 }
 ''')
     exe=Path(tmp)/'test'

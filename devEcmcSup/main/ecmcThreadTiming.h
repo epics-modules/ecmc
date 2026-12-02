@@ -23,19 +23,30 @@ inline uint32_t *&scalarRefreshCounter() {
 inline void noteScalarRefresh() {
   if (auto *counter=scalarRefreshCounter()) ++*counter;
 }
+struct WorkloadBucket {
+  ExecutionGroup execution;
+  ExecutionGroup dispatch;
+};
+inline unsigned workloadBucket(uint32_t refreshes) {
+  return refreshes<10 ? 0 : refreshes<20 ? 1 : refreshes<50 ? 2 : refreshes<80 ? 3 : 4;
+}
 struct AsynProfile {
   bool enabled=false;
   ExecutionGroup dispatch;
   ExecutionGroup refreshCounts;
   std::array<ExecutionGroup,2> cycles{};
+  std::array<WorkloadBucket,5> workload{};
   void record(uint32_t duration, uint32_t refreshes, bool dispatched, uint32_t dispatchNs) {
     if(!enabled) return;
     if(dispatched) dispatch.record(dispatchNs);
     refreshCounts.record(refreshes);
     cycles[refreshes ? 1 : 0].record(duration);
+    auto &bucket=workload[workloadBucket(refreshes)];
+    bucket.execution.record(duration);
+    if(dispatched) bucket.dispatch.record(dispatchNs);
   }
   void reset() {
-    dispatch={}; refreshCounts={}; cycles={};
+    dispatch={}; refreshCounts={}; cycles={}; workload={};
   }
 };
 struct Snapshot {
