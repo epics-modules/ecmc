@@ -32,6 +32,20 @@ public:
     sampler_.runtimeExitRT();
     return false;
   }
+  bool armStream(const typename Sampler::Bindings &bindings,unsigned channels,
+                 unsigned divisor,unsigned samples) {
+    if (gate_.load(std::memory_order_acquire)!=Ready) return false;
+    if (!sampler_.armStream(bindings,channels,divisor,samples)) return false;
+    unsigned expected=Ready;
+    if (gate_.compare_exchange_strong(expected,Enabled,std::memory_order_release,
+                                      std::memory_order_relaxed)) return true;
+    sampler_.runtimeExitRT();
+    return false;
+  }
+  const typename Sampler::Stream::Block *acquireBlock() noexcept {
+    return sampler_.acquireBlock();
+  }
+  void releaseBlock() noexcept { sampler_.releaseBlock(); }
   void tick(uint64_t cycle) noexcept {
     if (gate_.load(std::memory_order_relaxed)!=Enabled) return;
     unsigned expected=Enabled;
