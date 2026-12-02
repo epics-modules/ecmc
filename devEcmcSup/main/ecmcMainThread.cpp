@@ -542,7 +542,7 @@ void cyclic_task(void *usr) {
 
     threadDiag.latency_ns    = DIFF_NS(wakeupTime, startTime);
     threadDiag.period_ns     = DIFF_NS(lastStartTime, startTime);
-    threadDiag.exec_ns       = DIFF_NS(lastStartTime, endTime);
+    threadDiag.exec_ns       = samplerCycle ? DIFF_NS(lastStartTime, endTime) : 0;
     threadDiag.sendperiod_ns = DIFF_NS(lastSendTime, sendTime);
     lastStartTime            = startTime;
     lastSendTime             = sendTime;
@@ -563,12 +563,15 @@ void cyclic_task(void *usr) {
       threadDiag.period_min_ns = threadDiag.period_ns;
     }
 
-    if (threadDiag.exec_ns > threadDiag.exec_max_ns) {
-      threadDiag.exec_max_ns = threadDiag.exec_ns;
-    }
-
-    if (threadDiag.exec_ns < threadDiag.exec_min_ns) {
-      threadDiag.exec_min_ns = threadDiag.exec_ns;
+    // The first iteration has no completed preceding cycle.
+    if (samplerCycle) {
+      threadTimingWindow.recordExecution(threadDiag.exec_ns);
+      if (threadDiag.exec_ns > threadDiag.exec_max_ns) {
+        threadDiag.exec_max_ns = threadDiag.exec_ns;
+      }
+      if (threadDiag.exec_ns < threadDiag.exec_min_ns) {
+        threadDiag.exec_min_ns = threadDiag.exec_ns;
+      }
     }
 
     if (threadDiag.sendperiod_ns > threadDiag.send_max_ns) {
