@@ -1666,7 +1666,10 @@ int ecmcRtLoggerPortDriverStart() {
 }
 
 ecmcEcDiag::Counter *ecmcRtLoggerRegisterDomainFailCounter(int master,int domain) {
-  if (master<0 || domain<0 || !portDriver_) return nullptr;
+  if (master<0 || domain<0) return nullptr;
+  // Domain registration precedes runtime startup (and may precede iocInit).
+  // Create the port only; the existing logger thread starts at runtime.
+  if (!portDriver_ && ecmcRtLoggerPortDriverStart()) return nullptr;
   try {
     return portDriver_->registerDomainFailCounter(master,domain);
   } catch (const std::exception &) {
