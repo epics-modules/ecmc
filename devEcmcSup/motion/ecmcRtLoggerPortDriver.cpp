@@ -10,6 +10,7 @@
 \*************************************************************************/
 
 #include "ecmcRtLoggerPortDriver.h"
+#include "ecmcEcDiagCounter.h"
 #include "ecmcPlcDiagnostic.h"
 #include "ecmcPlcProfile.h"
 #include "ecmcThreadTiming.h"
