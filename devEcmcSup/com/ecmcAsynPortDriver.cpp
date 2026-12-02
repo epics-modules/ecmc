@@ -100,7 +100,7 @@ static void getEpicsState(initHookState state) {
     ecmcAsynPortObj->unlock();
     break;
   // case initHookAfterScanInit:
-  case initHookAfterIocRunning:
+  case initHookAfterIocRunning: {
     ecmcNotifyIocRunning();
     allowCallbackEpicsState = 1;
     ecmcAsynPortObj->calcFastestUpdateRate();
@@ -122,6 +122,7 @@ static void getEpicsState(initHookState state) {
     ecmcAsynPortObj->refreshAllInUseParamsRT();
 
     break;
+  }
 
   default:
     break;
