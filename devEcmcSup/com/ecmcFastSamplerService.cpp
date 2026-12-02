@@ -7,6 +7,9 @@
 #include "epicsThread.h"
 #include "envDefs.h"
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <limits>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -21,6 +24,7 @@ namespace {
 using Core=ecmcSamplerRuntime::Core;
 std::mutex control; // Never acquired by RT.
 bool accepting=false;
+std::condition_variable wakePublisher;
 
 // Providers must keep their storage live and synchronize writes with the
 // cyclic thread. The main asyn port lock serializes normal EPICS writes
@@ -90,6 +94,11 @@ public:
     add("SAMPLER_STATE",asynParamInt32,state_);
     add("SAMPLER_DIVISOR",asynParamInt32,divisor_);
     add("SAMPLER_SAMPLES",asynParamInt32,samples_);
+    add("SAMPLER_PUBLISH_RATE",asynParamInt32,publishRate_);
+    add("SAMPLER_PUBLISH_RATE_ACT",asynParamFloat64,publishRateAct_);
+    add("SAMPLER_SEQUENCE",asynParamFloat64,sequence_);
+    add("SAMPLER_FIRST_CYCLE",asynParamFloat64,firstCycle_);
+    add("SAMPLER_DROPPED",asynParamFloat64,dropped_);
     add("SAMPLER_COUNT",asynParamInt32,count_);
     add("SAMPLER_SESSION",asynParamInt32,session_);
     add("SAMPLER_RATE",asynParamFloat64,rate_);
@@ -100,13 +109,20 @@ public:
       setStringParam(source_[i],"");
     }
     setIntegerParam(divisor_,1);
-    setIntegerParam(samples_,1000);
+    setIntegerParam(samples_,0);
+    setIntegerParam(publishRate_,20);
+  }
+
+  bool startPublisher() {
+    return epicsThreadCreate("ecmcSamplerPub",epicsThreadPriorityLow,
+      epicsThreadGetStackSize(epicsThreadStackMedium),
+      [](void *p){static_cast<Port *>(p)->publisher();},this)!=nullptr;
   }
 
   asynStatus writeOctet(asynUser *u,const char *value,size_t n,size_t *actual) override {
     if (!u || !value || !actual || n>96) return asynError;
     std::lock_guard<std::mutex> lock(control);
-    if (ecmcSampler.state()!=Core::Idle) return asynError;
+    if (!prepareIdle()) return asynError;
     for (unsigned i=0;i<Core::MaxChannels;++i) {
       if (u->reason!=source_[i]) continue;
       std::string name(value,n);
@@ -126,16 +142,15 @@ public:
     // Never acquire the main asyn port lock from the sampler.
     if (u->reason==cmd_ && value==1) return arm();
     std::lock_guard<std::mutex> lock(control);
-    const auto state=ecmcSampler.state();
-    if (u->reason==divisor_ || u->reason==samples_) {
-      if (state!=Core::Idle || value<=0 || value>65536) return asynError;
+    if (u->reason==divisor_ || u->reason==publishRate_) {
+      if (value<=0 || value>(u->reason==divisor_?65536:100) || !prepareIdle()) return asynError;
       if (u->reason==divisor_) divisorValue_=value;
-      else samplesValue_=value;
+      else publishRateValue_=value;
       return setIntegerParam(u->reason,value);
     }
     if (u->reason!=cmd_) return asynError;
-    if (value==0) { ecmcSampler.requestStop(); return asynSuccess; }
-    if (value==2) return ecmcSampler.release()?asynSuccess:asynError;
+    if (value==0) { ecmcSampler.requestStop(); wakePublisher.notify_one(); return asynSuccess; }
+    if (value==2) return prepareIdle()?asynSuccess:asynError;
     return asynError;
   }
 
@@ -143,17 +158,17 @@ private:
   asynStatus arm() {
     std::lock_guard<std::mutex> lock(control);
     rejectedChannel_=0;
-    if (!accepting || ecmcSampler.state()!=Core::Idle) return asynError;
+    if (!accepting || !prepareIdle()) return asynError;
     ecmcSamplerRuntime::Sampler::Bindings bindings{};
     unsigned channels=0;
-    bool gap=false;
+    std::array<unsigned,Core::MaxChannels> slots{};
     for (unsigned slot=0; slot<names_.size(); ++slot) {
       const auto &name=names_[slot];
-      if (name.empty()) { gap=true; continue; }
+      if (name.empty()) continue;
       try {
-        if (!gap && resolve(name, bindings[channels]) &&
+        if (resolve(name, bindings[channels]) &&
             ecmcSamplerRuntime::Sampler::supported(bindings[channels])) {
-          ++channels;
+          slots[channels++]=slot;
           continue;
         }
       } catch (...) {
@@ -162,14 +177,21 @@ private:
       rejectedChannel_=static_cast<int>(slot+1);
       return asynError;
     }
-    const uint64_t cycles=uint64_t(samplesValue_-1)*divisorValue_+1;
-    // Limit active measurement to ten minutes, independent of client lifetime.
-    if (!std::isfinite(mcuFrequency) || mcuFrequency<=0 ||
-        cycles>mcuFrequency*600. || cycles>UINT32_MAX) return asynError;
-    if (!ecmcSampler.arm(bindings,channels,divisorValue_,samplesValue_,
-                         static_cast<unsigned>(cycles))) return asynError;
-    rateValue_=mcuFrequency/divisorValue_;
+    if (!channels || !std::isfinite(mcuFrequency) || mcuFrequency<=0) return asynError;
+    const double rate=mcuFrequency/divisorValue_;
+    const double requested=rate/publishRateValue_;
+    if (!std::isfinite(requested) || requested>4096.5 || requested<0.5) return asynError;
+    const unsigned samples=static_cast<unsigned>(std::lround(requested));
+    if (!samples || samples>4096) return asynError;
+    if (!ecmcSampler.armStream(bindings,channels,divisorValue_,samples)) return asynError;
+    activeSlots_=slots; activeChannels_=channels;
+    samplesValue_=samples; rateValue_=rate;
+    publishRateActValue_=rate/samples;
+    countValue_=0; sequenceValue_=-1; firstCycleValue_=0; droppedValue_=0;
+    latestCount_.fill(0);
     sessionValue_=sessionValue_==INT32_MAX?1:sessionValue_+1;
+    streamActive_=true;
+    wakePublisher.notify_one();
     return asynSuccess;
   }
 public:
@@ -179,45 +201,112 @@ public:
     Core::Result r{};
     const bool done=ecmcSampler.result(r);
     if (u->reason==state_) *value=ecmcSampler.state();
-    else if (u->reason==count_) *value=done?r.samples:0;
+    else if (u->reason==count_) *value=countValue_;
     else if (u->reason==session_) *value=sessionValue_;
     else if (u->reason==invalid_)
       *value=done && r.state==Core::Invalid ? int(r.invalidChannel+1) : rejectedChannel_;
     else if (u->reason==samples_) *value=samplesValue_;
     else if (u->reason==divisor_) *value=divisorValue_;
+    else if (u->reason==publishRate_) *value=publishRateValue_;
     else return asynError;
     return asynSuccess;
   }
   asynStatus readFloat64(asynUser *u,epicsFloat64 *value) override {
-    if (!u || !value || u->reason!=rate_) return asynError;
+    if (!u || !value) return asynError;
     std::lock_guard<std::mutex> lock(control);
-    *value=rateValue_;
+    if (u->reason==rate_) *value=rateValue_;
+    else if (u->reason==publishRateAct_) *value=publishRateActValue_;
+    else if (u->reason==sequence_) *value=sequenceValue_;
+    else if (u->reason==firstCycle_) *value=firstCycleValue_;
+    else if (u->reason==dropped_) *value=droppedValue_;
+    else return asynError;
     return asynSuccess;
   }
   asynStatus readFloat64Array(asynUser *u,epicsFloat64 *value,size_t max,size_t *actual) override {
     if (!u || !value || !actual) return asynError;
     std::lock_guard<std::mutex> lock(control);
     *actual=0;
-    Core::Result r{};
-    if (!ecmcSampler.result(r)) return asynError;
     for (unsigned i=0;i<Core::MaxChannels;++i) {
       if (u->reason!=data_[i]) continue;
-      if (i>=r.channels) return asynError;
-      if (max<r.samples) return asynError; // Never return a truncated capture.
-      std::copy_n(ecmcSampler.channel(i),r.samples,value);
-      *actual=r.samples;
+      if (max<latestCount_[i]) return asynError;
+      std::copy_n(latest_[i].data(),latestCount_[i],value);
+      *actual=latestCount_[i];
       return asynSuccess;
     }
     return asynError;
   }
 private:
+  // Caller holds control. The runtime gate may not yet acknowledge a stop;
+  // release() verifies that no cyclic sample is in flight.
+  bool prepareIdle() {
+    const auto state=ecmcSampler.state();
+    if (state==Core::Idle) return !streamActive_;
+    if (state!=Core::Stopped && state!=Core::Invalid && state!=Core::Complete) return false;
+    if (streamActive_) return false;
+    return ecmcSampler.release();
+  }
+
+  // A single background thread. Never hold control while entering asyn
+  // callbacks: normal device support enters through the asyn port lock.
+  void publisher() {
+    using Clock=std::chrono::steady_clock;
+    for (;;) {
+      std::unique_lock<std::mutex> ctl(control);
+      wakePublisher.wait(ctl,[this]{return streamActive_;});
+      auto *block=ecmcSampler.acquireBlock();
+      if (!block) {
+        const auto state=ecmcSampler.state();
+        if (state==Core::Stopped || state==Core::Invalid || state==Core::Complete) {
+          streamActive_=false;
+          continue;
+        }
+        wakePublisher.wait_for(ctl,std::chrono::milliseconds(1));
+        continue;
+      }
+      const unsigned channels=activeChannels_;
+      const auto slots=activeSlots_;
+      const auto start=Clock::now();
+      const double interval=1./publishRateActValue_;
+      const unsigned groups=(channels+3)/4;
+      countValue_=block->samples;
+      sequenceValue_=static_cast<double>(block->sequence);
+      firstCycleValue_=static_cast<double>(block->firstCycle);
+      droppedValue_=static_cast<double>(block->dropped);
+      ctl.unlock();
+      for (unsigned group=0;group<groups;++group) {
+        const auto due=start+std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(interval*group/groups));
+        const double delay=std::chrono::duration<double>(due-Clock::now()).count();
+        if (delay>0) epicsThreadSleep(delay);
+        if (lock()!=asynSuccess) continue;
+        for (unsigned c=group*4;c<std::min(channels,(group+1)*4);++c) {
+          const unsigned slot=slots[c];
+          {
+            std::lock_guard<std::mutex> guard(control);
+            std::copy_n(block->data[c].data(),block->samples,latest_[slot].data());
+            latestCount_[slot]=block->samples;
+          }
+          doCallbacksFloat64Array(latest_[slot].data(),block->samples,data_[slot],0);
+        }
+        unlock();
+      }
+      ctl.lock();
+      ecmcSampler.releaseBlock();
+    }
+  }
   void add(const char *name,asynParamType type,int &id) {
     if (createParam(name,type,&id)!=asynSuccess) throw std::runtime_error(name);
   }
   int cmd_,state_,divisor_,samples_,count_,session_,rate_,invalid_;
+  int publishRate_,publishRateAct_,sequence_,firstCycle_,dropped_;
   std::array<int,Core::MaxChannels> source_{},data_{};
   std::array<std::string,Core::MaxChannels> names_{};
-  int divisorValue_=1,samplesValue_=1000,sessionValue_=0;
+  int divisorValue_=1,samplesValue_=0,sessionValue_=0,publishRateValue_=20;
+  unsigned countValue_=0,activeChannels_=0;
+  bool streamActive_=false;
+  std::array<unsigned,Core::MaxChannels> activeSlots_{},latestCount_{};
+  std::array<std::array<double,4096>,Core::MaxChannels> latest_{};
+  double publishRateActValue_=0.,sequenceValue_=-1.,firstCycleValue_=0.,droppedValue_=0.;
   int rejectedChannel_=0;
   double rateValue_=0.;
 };
@@ -228,6 +317,7 @@ int ecmcFastSamplerPortStart() {
   if (port) return 0;
   try {
     port=new Port;
+    if (!port->startPublisher()) { port=nullptr; return -1; }
     epicsEnvSet("ECMC_FAST_SAMPLER_LOAD", "");
     return 0;
   } catch (...) { return -1; }
@@ -241,4 +331,5 @@ void ecmcFastSamplerRuntimeClose() {
   accepting=false;
   if (!ecmcSampler.close())
     while (!ecmcSampler.closed()) epicsThreadSleep(.001);
+  wakePublisher.notify_one();
 }
