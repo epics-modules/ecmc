@@ -13,6 +13,9 @@
 #include <exception>
 #include "ecmcEcDomain.h"
 #include "ecmcRtLogger.h"
+#include "ecmcRtLoggerPortDriver.h"
+#include <cstdlib>
+#include <cstring>
 
 ecmcEcDomain::ecmcEcDomain(ecmcAsynPortDriver *asynPortDriver,
                            ec_master_t        *master,
@@ -100,6 +103,7 @@ int ecmcEcDomain::checkState() {
       notOKCounterMax_ = notOKCounter_;
     }
     notOKCounterTotal_++;
+    if (failDiag_) failDiag_->store(notOKCounterTotal_);
   } else {
     notOKCounter_ = 0;
   }
@@ -155,7 +159,10 @@ void ecmcEcDomain::queue() {
 }
 
 void ecmcEcDomain::updateAsyn() {
-  asynParFailCount_->refreshParamRT(0);
+  // Legacy asyn links and synchronous ECMC subscribers retain their path.
+  if (!failDiag_ || asynParFailCount_->linkedToAsynClient() ||
+      asynParFailCount_->hasDataUpdatedCallbacks())
+    asynParFailCount_->refreshParamRT(0);
   asynParStat_->refreshParamRT(0);
 }
 
@@ -253,6 +260,15 @@ int ecmcEcDomain::initAsyn() {
   paramTemp->setAllowWriteToEcmc(false);
   paramTemp->refreshParam(1);
   asynParFailCount_ = paramTemp;
+
+  const char *diag=getenv("ECMC_EC_DOMAIN_FAIL_RTLOG");
+  if (diag && strcmp(diag,"1")==0) {
+    failDiag_=ecmcRtLoggerRegisterDomainFailCounter(masterIndex_,objIndex_);
+    if (!failDiag_) {
+      ecmcRtLoggerLogError("Cannot register RT logger domain failure counter ec%d.dom%d.\n",masterIndex_,objIndex_);
+      return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
+    }
+  }
 
   asynPortDriver_->callParamCallbacks(ECMC_ASYN_DEFAULT_LIST,
                                       ECMC_ASYN_DEFAULT_ADDR);

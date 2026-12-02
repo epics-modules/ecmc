@@ -23,6 +23,8 @@
 #include <limits.h>
 #include <stdint.h>
 #include <stdexcept>
+#include <mutex>
+#include <memory>
 
 #include "asynPortDriver.h"
 #include "ecmcDefinitions.h"
@@ -33,6 +35,16 @@
 #include "ecmcRtLogger.h"
 
 namespace {
+struct DomainFailPublication {
+  int master=0, domain=0, param=-1;
+  ecmcEcDiag::Counter counter;
+  int published=0;
+  DomainFailPublication *next=nullptr;
+};
+// Registration is non-RT. Nodes are never removed while the IOC is alive;
+// the logger traverses the immutable list without taking a registry lock.
+std::atomic<DomainFailPublication*> domainFailHead{nullptr};
+std::mutex domainFailRegistration;
 struct AxisTextStatus {
   std::atomic<int> error{0}, warning{0}, interlock{0}, ignored{ECMC_CMD_NOCMD};
   std::atomic<unsigned int> motorVersion{0};
@@ -970,7 +982,32 @@ public:
     callParamCallbacks();
   }
 
+  ecmcEcDiag::Counter *registerDomainFailCounter(int master,int domain) {
+    std::lock_guard<std::mutex> guard(domainFailRegistration);
+    auto *head=domainFailHead.load(std::memory_order_acquire);
+    for (auto *node=head;node;node=node->next) {
+      if (node->master==master && node->domain==domain) return &node->counter;
+    }
+    std::unique_ptr<DomainFailPublication> node(new DomainFailPublication);
+    node->master=master;
+    node->domain=domain;
+    char name[96];
+    snprintf(name,sizeof(name),"ec%d.dom%d.domainfailcountertotal",master,domain);
+    // The logger port already exists when configuration creates the domain.
+    if (lock()!=asynSuccess) return nullptr;
+    const asynStatus created=createParam(name,asynParamInt32,&node->param);
+    const asynStatus initialized=created==asynSuccess ?
+      setIntegerParam(0,node->param,0) : asynError;
+    unlock();
+    if (initialized!=asynSuccess) return nullptr;
+    node->next=head;
+    auto *result=&node->counter;
+    domainFailHead.store(node.release(),std::memory_order_release);
+    return result;
+  }
+
   void service() {
+    publishDomainFailCounters();
     publishThreadTiming();
     publishPlcProfiles();
     publishAxisText();
@@ -995,6 +1032,15 @@ public:
   }
 
 private:
+  void publishDomainFailCounters() {
+    for (auto *node=domainFailHead.load(std::memory_order_acquire);node;node=node->next) {
+      const int value=node->counter.load();
+      if (value==node->published) continue;
+      if (setIntegerParam(0,node->param,value)==asynSuccess) {
+        if (callParamCallbacks(0)==asynSuccess) node->published=value;
+      }
+    }
+  }
   int threadTimingParam_[57]{};
   void publishThreadTiming() {
     ecmcThreadTiming::Snapshot sample;
@@ -1616,6 +1662,15 @@ int ecmcRtLoggerPortDriverStart() {
   }
 
   return 0;
+}
+
+ecmcEcDiag::Counter *ecmcRtLoggerRegisterDomainFailCounter(int master,int domain) {
+  if (master<0 || domain<0 || !portDriver_) return nullptr;
+  try {
+    return portDriver_->registerDomainFailCounter(master,domain);
+  } catch (const std::exception &) {
+    return nullptr;
+  }
 }
 
 void ecmcRtLoggerPortDriverPublishMessage(int level,

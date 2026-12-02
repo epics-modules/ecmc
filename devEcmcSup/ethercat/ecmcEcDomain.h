@@ -18,6 +18,7 @@
 #include "ecmcError.h"
 #include "ecmcAsynPortDriver.h"
 #include "ecmcErrorsList.h"
+#include "ecmcEcDiagCounter.h"
 
 class ecmcEcDomain : public ecmcError {
 public:
@@ -70,5 +71,6 @@ private:
   int exeCycles_;
   int offsetCycles_;
   int cycleCounter_;
+  ecmcEcDiag::Counter *failDiag_=nullptr; // Configured once, IOC lifetime.
 };
 #endif  /* ECMCECDOMAIN_H_ */

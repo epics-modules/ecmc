@@ -13,6 +13,10 @@
 #define ECMC_RT_LOGGER_PORT_DRIVER_H_
 
 #include <stdint.h>
+#include "ecmcEcDiagCounter.h"
+
+// Configuration only. The returned counter has IOC lifetime.
+ecmcEcDiag::Counter *ecmcRtLoggerRegisterDomainFailCounter(int master, int domain);
 
 struct ecmcEcTimingDiag {
   int32_t status;
