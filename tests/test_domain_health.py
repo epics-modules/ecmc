@@ -30,6 +30,7 @@ stubs = r'''
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include "ecmcEcDiagCounter.h"
 enum { EC_WC_ZERO, EC_WC_INCOMPLETE, EC_WC_COMPLETE };
 struct ec_domain_state_t {
   int wc_state = EC_WC_ZERO, redundancy_active = 0;
@@ -45,6 +46,7 @@ struct ecmcEcDomain {
   ec_domain_state_t state_;
   int notOKCounter_ = 0, notOKCyclesLimit_ = 0, notOKCounterMax_ = 0;
   unsigned notOKCounterTotal_ = 0;
+  ecmcEcDiag::Counter *failDiag_ = nullptr;
   int statusOk_ = 0, allowOffLine_ = 0;
   uint32_t statusWord_ = 0, statusWordOld_ = 0;
   int checkState();
@@ -89,6 +91,21 @@ int main() {
     domain.setFailedCyclesLimitInterlock(limit);
     assert(!domain.checkState());
   }
+  // A migrated cumulative diagnostic must count every failed cycle,
+  // including tolerated failures, and retain its value through recovery.
+  ecmcEcDiag::Counter diagnostic;
+  ecmcEcDomain migrated;
+  migrated.failDiag_ = &diagnostic;
+  migrated.setFailedCyclesLimitInterlock(3);
+  unsigned expected = 0;
+  for (int state : {EC_WC_COMPLETE, EC_WC_ZERO, EC_WC_INCOMPLETE,
+                    EC_WC_COMPLETE, EC_WC_ZERO, EC_WC_ZERO}) {
+    migrated.storage.state.wc_state = state;
+    migrated.checkState();
+    if (state != EC_WC_COMPLETE) ++expected;
+    assert(migrated.notOKCounterTotal_ == expected);
+    assert(diagnostic.load() == static_cast<int>(expected));
+  }
   ecmcEcDomain required, optional;
   required.storage.state.wc_state = EC_WC_COMPLETE;
   optional.storage.state.wc_state = EC_WC_ZERO;
@@ -111,5 +128,5 @@ with tempfile.TemporaryDirectory() as directory:
     cpp, exe = Path(directory) / 'health.cpp', Path(directory) / 'health'
     cpp.write_text('#include <initializer_list>\n' + stubs + implementation + checks)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++11', '-O2',
-                    '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(exe)], check=True)
+                    '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'ethercat'), str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
