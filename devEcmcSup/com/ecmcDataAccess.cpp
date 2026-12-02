@@ -72,14 +72,32 @@ int ecmcDataAccess::writeNativeNumber(double value) const {
       if (std::fabs(value) > std::numeric_limits<float>::max()) return 1;
       store(static_cast<float>(value)); break;
     case ECMC_EC_F64: store(value); break;
-    case ECMC_EC_S8: case ECMC_EC_S16: case ECMC_EC_S32: case ECMC_EC_S64: {
-      const double limit = std::ldexp(1.0, static_cast<int>(sizeOf(type) * 8) - 1);
-      if (value < -limit || value >= limit) return 1;
-      return writeNativeValue(static_cast<uint64_t>(static_cast<int64_t>(value)), true);
-    }
-    case ECMC_EC_U8: case ECMC_EC_U16: case ECMC_EC_U32: case ECMC_EC_U64:
-      if (value < 0 || value >= std::ldexp(1.0, static_cast<int>(sizeOf(type) * 8))) return 1;
-      return writeNativeValue(static_cast<uint64_t>(value), true);
+    // Exact power-of-two bounds preserve the original half-open ranges.
+    // Store at the selected width directly, avoiding ldexp and a second dispatch.
+    case ECMC_EC_S8:
+      if (value < -128.0 || value >= 128.0) return 1;
+      store(static_cast<int8_t>(value)); break;
+    case ECMC_EC_S16:
+      if (value < -32768.0 || value >= 32768.0) return 1;
+      store(static_cast<int16_t>(value)); break;
+    case ECMC_EC_S32:
+      if (value < -2147483648.0 || value >= 2147483648.0) return 1;
+      store(static_cast<int32_t>(value)); break;
+    case ECMC_EC_S64:
+      if (value < -9223372036854775808.0 || value >= 9223372036854775808.0) return 1;
+      store(static_cast<int64_t>(value)); break;
+    case ECMC_EC_U8:
+      if (value < 0 || value >= 256.0) return 1;
+      store(static_cast<uint8_t>(value)); break;
+    case ECMC_EC_U16:
+      if (value < 0 || value >= 65536.0) return 1;
+      store(static_cast<uint16_t>(value)); break;
+    case ECMC_EC_U32:
+      if (value < 0 || value >= 4294967296.0) return 1;
+      store(static_cast<uint32_t>(value)); break;
+    case ECMC_EC_U64:
+      if (value < 0 || value >= 18446744073709551616.0) return 1;
+      store(static_cast<uint64_t>(value)); break;
     default: return 1;
   }
   return publish ? publish(publishContext) : 0;
