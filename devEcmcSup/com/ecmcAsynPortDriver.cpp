@@ -110,8 +110,8 @@ static void getEpicsState(initHookState state) {
     /** Make all callbacks if data arrived from callback before interrupts
       were registered (before allowCallbackEpicsState==1)
       */
-    // Keep the default startup path unchanged. Serialize optional phase seeding
-    // with the cyclic producer using the existing main-port lock.
+    // Serialize startup phase seeding with the cyclic producer using the
+    // existing main-port lock. Balanced staggering is enabled by default.
     const auto mode=ecmcAsynRefreshBalance::mode(getenv("ECMC_ASYN_STAGGER"),
       getenv("ECMC_ASYN_STAGGER_BALANCED"),getenv("ECMC_ASYN_STAGGER_SLAVES"),
       getenv("ECMC_ASYN_STAGGER_AXES"));

@@ -22,8 +22,8 @@ inline Mode mode(const char* setting,const char* balanced,const char* slaves,con
   }
   if (balanced || slaves || axes)
     return {enabled(balanced),enabled(slaves),enabled(axes),true};
-  // Retain opt-in during RC validation.
-  return {false,false,false,true};
+  // Default to workload-aware startup balancing unless explicitly overridden.
+  return {true,false,false,true};
 }
 struct Group {
   unsigned period;

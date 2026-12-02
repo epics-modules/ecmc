@@ -12,7 +12,14 @@ program = r'''
 using namespace ecmcAsynRefreshBalance;
 int main() {
   auto m=mode(nullptr,nullptr,nullptr,nullptr);
+  assert(m.valid && m.balanced && !m.slaves && !m.axes);
+  // Explicit experimental settings still override the new default.
+  m=mode(nullptr,"0","0","0");
   assert(m.valid && !m.balanced && !m.slaves && !m.axes);
+  m=mode(nullptr,nullptr,"1",nullptr);
+  assert(m.valid && !m.balanced && m.slaves && !m.axes);
+  m=mode(nullptr,nullptr,nullptr,"1");
+  assert(m.valid && !m.balanced && !m.slaves && m.axes);
   m=mode("balanced","0","0","0");
   assert(m.valid && m.balanced && !m.slaves && !m.axes);
   m=mode("off","1","1","1");
