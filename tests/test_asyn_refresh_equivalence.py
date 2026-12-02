@@ -17,6 +17,7 @@ fixture = r'''
 #include <cstddef>
 #include <cstring>
 #include <vector>
+#include "ecmcAsynRefreshCycle.h"
 using epicsInt8=int8_t; using epicsInt16=int16_t; using epicsInt32=int32_t;
 using epicsInt64=int64_t; using epicsFloat32=float; using epicsFloat64=double;
 using asynStatus=int;
@@ -125,7 +126,38 @@ void checkPhase() {
     }
   }
 }
+void checkFixedPhase() {
+  using namespace ecmcAsynRefreshCycle;
+  for (int period : {2,5,10,20,100}) {
+    for (int phase=0;phase<period;++phase) {
+      Port p;
+      ecmcAsynDataItem a(&p);
+      a.paramInfo_.sampleTimeCycles=period;
+      a.asynUpdateCycleCounter_=encode(static_cast<unsigned>(phase));
+      a.preserveRefreshPhase_=true;
+      double value=1.25;
+      auto *data=reinterpret_cast<uint8_t*>(&value);
+      // Include cycle numbers beyond the 32-bit wrap boundary.
+      for (uint64_t cycle=(uint64_t(1)<<32)-100;cycle<(uint64_t(1)<<32)+300;++cycle) {
+        reference().begin(cycle);
+        if (cycle%7==0) continue; // missed producer invocation
+        if (cycle%3==0) {
+          assert(a.refreshParam(1,data,sizeof(value))==0);
+          if (cycle%2==0) continue; // forced refresh replaces normal invocation
+        }
+        assert(a.refreshParam(0,data,sizeof(value))==
+               (cycle%period==static_cast<unsigned>(phase)?0:ERROR_ASYN_NOT_REFRESHED_RETURN));
+        assert(a.asynUpdateCycleCounter_==encode(static_cast<unsigned>(phase)));
+      }
+      reference().active=false;
+      assert(a.refreshParam(0,data,sizeof(value))==ERROR_ASYN_NOT_REFRESHED_RETURN);
+      assert(a.refreshParam(1,data,sizeof(value))==0);
+      assert(a.asynUpdateCycleCounter_==encode(static_cast<unsigned>(phase)));
+    }
+  }
+}
 int main() {
+  checkFixedPhase();
   checkPhase();
   check(asynParamFloat64,ECMC_EC_OTHER,1.25,8,0);
   check(asynParamFloat64,ECMC_EC_OTHER,-123.75,8,8);
@@ -158,6 +190,6 @@ with tempfile.TemporaryDirectory() as directory:
     for defines in ([], ['-DECMC_ASYN_ASYNPARAMINT64']):
         subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-O2',
                         '-Wall','-Wextra','-Werror','-fno-strict-aliasing',
-                        *defines,str(cpp),'-o',str(exe)],check=True)
+                        *defines,'-I',str(root),str(cpp),'-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True)
 print('Asyn refresh: legacy-equivalent values, callback order, sampling, errors and optional int64 support.')

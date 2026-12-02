@@ -15,6 +15,7 @@
 #include "ecmcOctetIF.h"  // LOG macros
 #include "ecmcAsynPortDriver.h"
 #include "ecmcThreadTiming.h"
+#include "ecmcAsynRefreshCycle.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -189,7 +190,10 @@ int ecmcAsynDataItem::refreshParam(int force, uint8_t *data, size_t bytes) {
       return ERROR_ASYN_NOT_REFRESHED_RETURN;
     }
 
-    if (asynUpdateCycleCounter_ < sampleTimeCycles - 1) {
+    if (asynUpdateCycleCounter_ < 0 && sampleTimeCycles > 1) {
+      if (!ecmcAsynRefreshCycle::due(sampleTimeCycles,asynUpdateCycleCounter_))
+        return ERROR_ASYN_NOT_REFRESHED_RETURN;
+    } else if (asynUpdateCycleCounter_ < sampleTimeCycles - 1) {
       asynUpdateCycleCounter_++;
       return ERROR_ASYN_NOT_REFRESHED_RETURN;  // Not refreshed
     }
@@ -344,7 +348,8 @@ int ecmcAsynDataItem::refreshParam(int force, uint8_t *data, size_t bytes) {
 
   // Forced publications are extra updates, not periodic ticks, for seeded items.
   // Keep legacy counter reset for all non-staggered items.
-  if (!force || !preserveRefreshPhase_ || sampleTimeCycles <= 1) {
+  if ((asynUpdateCycleCounter_ >= 0 || sampleTimeCycles <= 1) &&
+      (!force || !preserveRefreshPhase_ || sampleTimeCycles <= 1)) {
     asynUpdateCycleCounter_ = 0;
   }
 
@@ -427,11 +432,16 @@ int ecmcAsynDataItem::setAsynPortDriver(ecmcAsynPortDriver *asynPortDriver) {
 }
 
 int ecmcAsynDataItem::setAsynParSampleTimeMS(double sampleTime) {
+  const int previousCycles=paramInfo_.sampleTimeCycles;
   paramInfo_.sampleTimeMS     = sampleTime;
   paramInfo_.sampleTimeCycles = (int32_t)(sampleTime / 1000.0 * mcuFrequency);
 
   if (paramInfo_.sampleTimeMS == -1) {
     paramInfo_.sampleTimeCycles = -1;
+  }
+  if (asynUpdateCycleCounter_<0 && previousCycles!=paramInfo_.sampleTimeCycles) {
+    asynUpdateCycleCounter_=0;
+    preserveRefreshPhase_=false;
   }
   return 0;
 }
@@ -488,6 +498,19 @@ void ecmcAsynDataItem::applyScalarRefreshPhase(unsigned counter) {
   const int cycles=paramInfo_.sampleTimeCycles;
   if (cycles<=1 || counter>=static_cast<unsigned>(cycles)) return;
   asynUpdateCycleCounter_=static_cast<int>(counter);
+  preserveRefreshPhase_=true;
+}
+
+void ecmcAsynDataItem::applyFixedScalarRefreshPhase(unsigned phase) {
+  const int cycles=paramInfo_.sampleTimeCycles;
+  if (cycles<=1 || phase>=static_cast<unsigned>(cycles)) return;
+  // Slower producers count their own invocations, not main RT cycles.
+  const double rate=dataItem_.dataUpdateRateMs;
+  if (!(rate<0 || rate==mcuPeriod/1E6)) {
+    applyScalarRefreshPhase(static_cast<unsigned>(cycles)-1-phase);
+    return;
+  }
+  asynUpdateCycleCounter_=ecmcAsynRefreshCycle::encode(phase);
   preserveRefreshPhase_=true;
 }
 
@@ -563,6 +586,8 @@ asynParamType ecmcAsynDataItem::getSupportedAsynType(int index) {
 }
 
 bool ecmcAsynDataItem::willRefreshNext() {
+  if (asynUpdateCycleCounter_<0 && paramInfo_.sampleTimeCycles>1)
+    return ecmcAsynRefreshCycle::due(paramInfo_.sampleTimeCycles,asynUpdateCycleCounter_);
   return asynUpdateCycleCounter_ >= paramInfo_.sampleTimeCycles - 1;
 }
 
@@ -1546,11 +1571,17 @@ asynStatus ecmcAsynDataItem::parseInfofromDrvInfo(const char *drvInfo) {
     paramInfo_.sampleTimeMS = dataUpdateRateMs;
   }
 
+  const int previousCycles=paramInfo_.sampleTimeCycles;
   paramInfo_.sampleTimeCycles =
     (int32_t)(paramInfo_.sampleTimeMS / dataUpdateRateMs);
 
   if (paramInfo_.sampleTimeMS == -1) {
     paramInfo_.sampleTimeCycles = -1;
+  }
+
+  if (asynUpdateCycleCounter_<0 && previousCycles!=paramInfo_.sampleTimeCycles) {
+    asynUpdateCycleCounter_=0;
+    preserveRefreshPhase_=false;
   }
 
   // Check if TYPE option

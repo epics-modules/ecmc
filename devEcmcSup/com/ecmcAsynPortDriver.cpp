@@ -1656,7 +1656,7 @@ void ecmcAsynPortDriver::balanceScalarRefreshPhases() {
   for (const auto& entry:members) {
     const auto& g=groups[i++];
     for (auto* item:entry.second)
-      item->applyScalarRefreshPhase(g.period-1-g.phase);
+      item->applyFixedScalarRefreshPhase(g.phase);
   }
 }
 

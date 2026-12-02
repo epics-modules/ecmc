@@ -52,6 +52,7 @@
 #include "ecmcMotionSequence.h"
 #include "ecmcFastSamplerService.h"
 #include "ecmcThreadTiming.h"
+#include "ecmcAsynRefreshCycle.h"
 
 /****************************************************************************/
 extern int allowCallbackEpicsState;
@@ -555,6 +556,7 @@ void cyclic_task(void *usr) {
       heldRTMutex = ecmcRTMutex;
     }
 
+    ecmcAsynRefreshCycle::reference().begin(samplerCycle);
     clock_gettime(CLOCK_MONOTONIC, &startTime);
 
     threadDiag.latency_ns    = DIFF_NS(wakeupTime, startTime);
@@ -860,6 +862,7 @@ void cyclic_task(void *usr) {
     }
   }  // enc of RT-loop
 
+  ecmcAsynRefreshCycle::reference().active=false;
   ecmcThreadTiming::scalarRefreshCounter()=nullptr;
   ecmcSampler.exit();
   ecmcLogBufferSetCyclicProducer(false);

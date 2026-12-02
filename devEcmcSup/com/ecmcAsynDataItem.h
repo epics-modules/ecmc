@@ -138,6 +138,7 @@ public:
   // Startup-only: seed periodic scalar refresh phase for a slave or axis.
   void seedSlaveRefreshPhase();
   void applyScalarRefreshPhase(unsigned counter); // Startup only.
+  void applyFixedScalarRefreshPhase(unsigned phase); // Startup only.
   int32_t        getSampleTimeCycles();
   double         getSampleTimeMs();
   ecmcParamInfo* getParamInfo();
