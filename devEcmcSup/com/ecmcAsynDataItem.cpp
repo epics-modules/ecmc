@@ -477,7 +477,13 @@ void ecmcAsynDataItem::seedSlaveRefreshPhase() {
     group=static_cast<unsigned>(axis)+1u;
   }
   // Same group and sample interval get the same initial phase.
-  asynUpdateCycleCounter_=group % static_cast<unsigned>(cycles);
+  applyScalarRefreshPhase(group % static_cast<unsigned>(cycles));
+}
+
+void ecmcAsynDataItem::applyScalarRefreshPhase(unsigned counter) {
+  const int cycles=paramInfo_.sampleTimeCycles;
+  if (cycles<=1 || counter>=static_cast<unsigned>(cycles)) return;
+  asynUpdateCycleCounter_=static_cast<int>(counter);
   preserveRefreshPhase_=true;
 }
 

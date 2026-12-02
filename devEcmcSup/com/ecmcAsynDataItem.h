@@ -137,6 +137,7 @@ public:
   char*          getRecordName();
   // Startup-only: seed periodic scalar refresh phase for a slave or axis.
   void seedSlaveRefreshPhase();
+  void applyScalarRefreshPhase(unsigned counter); // Startup only.
   int32_t        getSampleTimeCycles();
   double         getSampleTimeMs();
   ecmcParamInfo* getParamInfo();

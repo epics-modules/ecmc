@@ -162,6 +162,7 @@ public:
   int32_t           calcFastestUpdateRate();
   int               getDefaultSampleTimeMs();
   void              refreshAllInUseParamsRT();
+  void              balanceScalarRefreshPhases(); // Startup only; main port lock held.
   int               getEpicsState();
   void              setEpicsState(int state);
 

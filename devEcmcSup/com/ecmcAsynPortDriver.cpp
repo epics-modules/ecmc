@@ -39,6 +39,8 @@
 #include <alarm.h>
 
 #include "ecmcAsynPortDriver.h"
+#include "ecmcAsynRefreshBalance.h"
+#include <functional>
 #include "ecmcSdoErrors.h"
 #include "ecmcOctetIF.h"
 #include "ecmcCmdParser.h"
@@ -112,13 +114,22 @@ static void getEpicsState(initHookState state) {
     // with the cyclic producer using the existing main-port lock.
     const char *staggerSlaves=getenv("ECMC_ASYN_STAGGER_SLAVES");
     const char *staggerAxes=getenv("ECMC_ASYN_STAGGER_AXES");
-    if (((staggerSlaves && strcmp(staggerSlaves,"1")==0) ||
+    const char *balance=getenv("ECMC_ASYN_STAGGER_BALANCED");
+    const bool balanced=balance && strcmp(balance,"1")==0;
+    if ((balanced || (staggerSlaves && strcmp(staggerSlaves,"1")==0) ||
          (staggerAxes && strcmp(staggerAxes,"1")==0)) &&
         ecmcAsynPortObj->lock()==asynSuccess) {
       ecmcAsynPortObj->refreshAllInUseParamsRT();
+      if (balanced) {
+        try { ecmcAsynPortObj->balanceScalarRefreshPhases(); }
+        catch (const std::bad_alloc&) {
+          printf("ECMC: startup publication balancing allocation failed; retaining existing phases.\n");
+        }
+      }
       ecmcAsynPortObj->unlock();
       break;
     }
+    if (balanced) printf("ECMC: startup publication balancing skipped: port lock unavailable.\n");
     ecmcAsynPortObj->refreshAllInUseParamsRT();
 
     break;
@@ -1597,6 +1608,53 @@ void ecmcAsynPortDriver::refreshAllInUseParamsRT() {
       param->refreshParamRT(1);
       if(seed) param->seedSlaveRefreshPhase();
     }
+  }
+}
+
+// Called only at IOC startup with the main port lock held.
+void ecmcAsynPortDriver::balanceScalarRefreshPhases() {
+  using Key=std::pair<std::string,unsigned>;
+  std::map<Key,std::vector<ecmcAsynDataItem*>> members;
+  std::function<void(ecmcAsynPortDriver*)> collect =
+    [&](ecmcAsynPortDriver* port) {
+      for (int i=0;i<port->ecmcParamInUseCount_;++i) {
+        auto* item=port->pEcmcParamInUseArray_[i];
+        if (!item) continue;
+        const auto* info=item->getParamInfo();
+        if (!info->initialized || !info->isIOIntr ||
+            info->sampleTimeCycles<=1 || !info->name) continue;
+        switch (info->asynType) {
+        case asynParamUInt32Digital:
+        case asynParamInt32:
+        case asynParamFloat64:
+#ifdef ECMC_ASYN_ASYNPARAMINT64
+        case asynParamInt64:
+#endif
+          break;
+        default: continue;
+        }
+        int master=-1,slave=-1,axis=-1,used=0;
+        const char* name=info->name;
+        if (!(sscanf(name,"ec%d.s%d.%n",&master,&slave,&used)==2 &&
+              used>0 && master>=0 && slave>=0 && name[used])) {
+          used=0;
+          if (!(sscanf(name,ECMC_AX_STR "%d.%n",&axis,&used)==1 &&
+                used>0 && axis>=0 && name[used])) continue;
+        }
+        members[{std::string(name,used),static_cast<unsigned>(info->sampleTimeCycles)}].push_back(item);
+      }
+      for (const auto& child:port->auxiliaryPorts_) collect(child.get());
+    };
+  collect(this);
+  std::vector<ecmcAsynRefreshBalance::Group> groups;
+  for (const auto& entry:members)
+    groups.push_back({entry.first.second,static_cast<unsigned>(entry.second.size()),0});
+  ecmcAsynRefreshBalance::assign(groups);
+  unsigned i=0;
+  for (const auto& entry:members) {
+    const auto& g=groups[i++];
+    for (auto* item:entry.second)
+      item->applyScalarRefreshPhase(g.period-1-g.phase);
   }
 }
 
