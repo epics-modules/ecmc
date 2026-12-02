@@ -208,10 +208,8 @@ int controllerErrorReset() {
     controllerErrorMsg = getErrorString(controllerError);
     ecmcRtLoggerPortDriverSetMcuError(controllerError);
     mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_ID_ID]->refreshParamRT(1);
-    mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID]->refreshParamRT(1,
-                                                                    (uint8_t *)controllerErrorMsg,
-                                                                    strlen(
-                                                                      controllerErrorMsg));
+    mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID]->refreshMigratedArrayRT(
+        (uint8_t *)controllerErrorMsg, strlen(controllerErrorMsg));
   }
 
   return 0;

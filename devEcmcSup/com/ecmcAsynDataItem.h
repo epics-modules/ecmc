@@ -116,6 +116,9 @@ public:
                      uint8_t *data,
                      size_t   bytes);
 
+  // For explicitly migrated diagnostics only: keep legacy data and subscribers live.
+  int refreshMigratedArrayRT(uint8_t *data, size_t bytes);
+
   int createParam();
   int createParam(const char   *paramName,
                   asynParamType asynParType);

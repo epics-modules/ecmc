@@ -156,6 +156,18 @@ int ecmcAsynDataItem::refreshParamRT(int force, uint8_t *data, size_t bytes) {
   return refreshParam(force, data, bytes);
 }
 
+int ecmcAsynDataItem::refreshMigratedArrayRT(uint8_t *data, size_t bytes) {
+  if (!asynPortDriver_->rtThreadComAllowed())
+    return ERROR_ASYN_NOT_REFRESHED_RETURN;
+  if (paramInfo_.initialized || hasDataUpdatedCallbacks())
+    return refreshParam(1, data, bytes);
+  // The backing pointer and size are part of the legacy plugin interface.
+  // No subscribers: avoid the virtual refresh and asyn publication path.
+  dataItem_.data = data;
+  dataItem_.dataSize = bytes;
+  return 0;
+}
+
 void ecmcAsynDataItem::refresh() {
   // Most parameters have no ECMC data subscribers. Keep virtual dispatch
   // and synchronous callbacks, but avoid the empty base-class call.
