@@ -81,6 +81,7 @@ public:
   bool linkedToAsynClient() { return linked; }
   bool hasDataUpdatedCallbacks() { return subscribed; }
   void refreshParamRT(int) { ++refreshes; }
+  void seedSlaveRefreshPhase() {}
   int getSampleTimeCycles() { return cycles; }
 };
 std::vector<std::unique_ptr<ecmcAsynDataItem>> allocated;
