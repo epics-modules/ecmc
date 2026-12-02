@@ -556,8 +556,8 @@ void cyclic_task(void *usr) {
       heldRTMutex = ecmcRTMutex;
     }
 
-    ecmcAsynRefreshCycle::reference().begin(samplerCycle);
     clock_gettime(CLOCK_MONOTONIC, &startTime);
+    ecmcAsynRefreshCycle::reference().begin(samplerCycle);
 
     threadDiag.latency_ns    = DIFF_NS(wakeupTime, startTime);
     threadDiag.period_ns     = DIFF_NS(lastStartTime, startTime);

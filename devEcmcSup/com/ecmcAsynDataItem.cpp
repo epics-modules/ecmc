@@ -510,6 +510,7 @@ void ecmcAsynDataItem::applyFixedScalarRefreshPhase(unsigned phase) {
     applyScalarRefreshPhase(static_cast<unsigned>(cycles)-1-phase);
     return;
   }
+  ecmcAsynRefreshCycle::table.registerPeriod(static_cast<unsigned>(cycles));
   asynUpdateCycleCounter_=ecmcAsynRefreshCycle::encode(phase);
   preserveRefreshPhase_=true;
 }

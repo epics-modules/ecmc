@@ -17,6 +17,7 @@ fixture = r'''
 #include <cstddef>
 #include <cstring>
 #include <vector>
+#include <thread>
 #include "ecmcAsynRefreshCycle.h"
 using epicsInt8=int8_t; using epicsInt16=int16_t; using epicsInt32=int32_t;
 using epicsInt64=int64_t; using epicsFloat32=float; using epicsFloat64=double;
@@ -129,6 +130,7 @@ void checkPhase() {
 void checkFixedPhase() {
   using namespace ecmcAsynRefreshCycle;
   for (int period : {2,5,10,20,100}) {
+    table.registerPeriod(static_cast<unsigned>(period));
     for (int phase=0;phase<period;++phase) {
       Port p;
       ecmcAsynDataItem a(&p);
@@ -156,7 +158,33 @@ void checkFixedPhase() {
     }
   }
 }
+void checkPhaseTable() {
+  using namespace ecmcAsynRefreshCycle;
+  const unsigned periods[]={2,5,10,20,100,4096,4097,1000000};
+  for (unsigned p:periods) table.registerPeriod(p);
+  const unsigned count=table.count.load();
+  for (unsigned p:periods) table.registerPeriod(p);
+  assert(table.count.load()==count);
+  for (uint64_t cycle=(uint64_t(1)<<32)-10;cycle<(uint64_t(1)<<32)+100;++cycle) {
+    reference().begin(cycle);
+    for (unsigned p:periods) {
+      const unsigned phase=static_cast<unsigned>(cycle%p);
+      assert(due(static_cast<int>(p),encode(phase)));
+      assert(!due(static_cast<int>(p),encode((phase+1)%p)));
+    }
+  }
+  // Non-RT callers must not publish even when the global table matches.
+  reference().begin(123);
+  std::thread other([]{
+    assert(!due(10,encode(3)));
+    assert(!due(4097,encode(123)));
+  });
+  other.join();
+  reference().active=false;
+  assert(!due(10,encode(3)));
+}
 int main() {
+  checkPhaseTable();
   checkFixedPhase();
   checkPhase();
   check(asynParamFloat64,ECMC_EC_OTHER,1.25,8,0);
@@ -190,6 +218,6 @@ with tempfile.TemporaryDirectory() as directory:
     for defines in ([], ['-DECMC_ASYN_ASYNPARAMINT64']):
         subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-O2',
                         '-Wall','-Wextra','-Werror','-fno-strict-aliasing',
-                        *defines,'-I',str(root),str(cpp),'-o',str(exe)],check=True)
+                        *defines,'-pthread','-I',str(root),str(cpp),'-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True)
 print('Asyn refresh: legacy-equivalent values, callback order, sampling, errors and optional int64 support.')
