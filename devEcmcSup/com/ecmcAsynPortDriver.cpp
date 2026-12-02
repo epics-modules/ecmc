@@ -110,12 +110,14 @@ static void getEpicsState(initHookState state) {
       */
     // Keep the default startup path unchanged. Serialize optional phase seeding
     // with the cyclic producer using the existing main-port lock.
-    if (const char *stagger=getenv("ECMC_ASYN_STAGGER_SLAVES")) {
-      if (strcmp(stagger,"1")==0 && ecmcAsynPortObj->lock()==asynSuccess) {
-        ecmcAsynPortObj->refreshAllInUseParamsRT();
-        ecmcAsynPortObj->unlock();
-        break;
-      }
+    const char *staggerSlaves=getenv("ECMC_ASYN_STAGGER_SLAVES");
+    const char *staggerAxes=getenv("ECMC_ASYN_STAGGER_AXES");
+    if (((staggerSlaves && strcmp(staggerSlaves,"1")==0) ||
+         (staggerAxes && strcmp(staggerAxes,"1")==0)) &&
+        ecmcAsynPortObj->lock()==asynSuccess) {
+      ecmcAsynPortObj->refreshAllInUseParamsRT();
+      ecmcAsynPortObj->unlock();
+      break;
     }
     ecmcAsynPortObj->refreshAllInUseParamsRT();
 
@@ -1579,7 +1581,9 @@ static void reportParamValueYaml(FILE *fp, ecmcAsynDataItem *param) {
 
 void ecmcAsynPortDriver::refreshAllInUseParamsRT() {
   const char *stagger=getenv("ECMC_ASYN_STAGGER_SLAVES");
-  const bool seed=stagger && strcmp(stagger,"1")==0;
+  const char *staggerAxes=getenv("ECMC_ASYN_STAGGER_AXES");
+  const bool seed=(stagger && strcmp(stagger,"1")==0) ||
+                  (staggerAxes && strcmp(staggerAxes,"1")==0);
   for (const auto &port : auxiliaryPorts_) port->refreshAllInUseParamsRT();
   const int paramCount = ecmcParamInUseCount_;
   for (int i = 0; i < paramCount; i++) {
