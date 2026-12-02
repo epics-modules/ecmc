@@ -14,6 +14,17 @@ int main() {
   Window w;
   Snapshot s{};
   w.configure(3,d);
+  assert(!w.profile.enabled);
+  w.profile.record(100,2,true,5);
+  assert(w.profile.dispatch.count==0);
+  w.profile.enabled=true;
+  uint32_t refreshes=0;
+  noteScalarRefresh(); assert(refreshes==0);
+  scalarRefreshCounter()=&refreshes;
+  noteScalarRefresh(); noteScalarRefresh(); assert(refreshes==2);
+  scalarRefreshCounter()=nullptr; noteScalarRefresh(); assert(refreshes==2);
+  w.profile.record(50,0,true,5);
+  w.profile.record(100,2,true,10);
   assert(d.exec_min_ns==UINT32_MAX && d.exec_max_ns==0);
   d.exec_min_ns=10; d.exec_max_ns=100;
   w.recordExecution(10); assert(!w.tick(d,m));
@@ -27,6 +38,10 @@ int main() {
   assert(d.exec_min_ns==20 && d.exec_max_ns==200); // full mailbox
   assert(m.take(s) && s.extrema[4]==10 && s.extrema[5]==100);
   assert(s.executionSum==150 && s.executionCount==3);
+  assert(s.profile.enabled && s.profile.dispatch.count==2 && s.profile.dispatch.sum==15);
+  assert(s.profile.refreshCounts.sum==2 && s.profile.refreshCounts.maximum==2);
+  assert(s.profile.cycles[0].sum==50 && s.profile.cycles[1].sum==100);
+  assert(w.profile.enabled && w.profile.dispatch.count==0);
   assert(s.callbackGroups[0].sum==50 && s.callbackGroups[0].count==2 && s.callbackGroups[0].maximum==40);
   assert(s.callbackGroups[1].sum==100 && s.callbackGroups[1].count==1 && s.callbackGroups[1].maximum==100);
   w.recordExecution(100);

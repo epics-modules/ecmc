@@ -15,10 +15,34 @@ struct ExecutionGroup {
     if(ns>maximum) maximum=ns;
   }
 };
+// Only the cyclic producer installs a counter in its own thread-local slot.
+inline uint32_t *&scalarRefreshCounter() {
+  static thread_local uint32_t *counter=nullptr;
+  return counter;
+}
+inline void noteScalarRefresh() {
+  if (auto *counter=scalarRefreshCounter()) ++*counter;
+}
+struct AsynProfile {
+  bool enabled=false;
+  ExecutionGroup dispatch;
+  ExecutionGroup refreshCounts;
+  std::array<ExecutionGroup,2> cycles{};
+  void record(uint32_t duration, uint32_t refreshes, bool dispatched, uint32_t dispatchNs) {
+    if(!enabled) return;
+    if(dispatched) dispatch.record(dispatchNs);
+    refreshCounts.record(refreshes);
+    cycles[refreshes ? 1 : 0].record(duration);
+  }
+  void reset() {
+    dispatch={}; refreshCounts={}; cycles={};
+  }
+};
 struct Snapshot {
   std::array<uint32_t,8> extrema{};
   uint64_t executionSum = 0;
   uint64_t executionCount = 0;
+  AsynProfile profile;
   std::array<ExecutionGroup,2> callbackGroups{};
 };
 static_assert(ATOMIC_INT_LOCK_FREE==2,"Thread timing mailbox requires lock-free control");
@@ -55,6 +79,7 @@ struct Window {
   unsigned interval=1, elapsed=0;
   uint64_t executionSum=0, executionCount=0;
   std::array<ExecutionGroup,2> callbackGroups{};
+  AsynProfile profile;
   void recordExecution(uint32_t ns, bool callbacks=false) {
     executionSum += ns;
     ++executionCount;
@@ -65,6 +90,7 @@ struct Window {
     elapsed=0;
     executionSum=executionCount=0;
     callbackGroups={};
+    profile.reset();
     reset(diag);
   }
   bool tick(ecmcMainThreadDiag &diag,Mailbox &out,bool force=false) {
@@ -75,10 +101,12 @@ struct Window {
     sample.executionSum=executionSum;
     sample.executionCount=executionCount;
     sample.callbackGroups=callbackGroups;
+    sample.profile=profile;
     if(!out.offer(sample)) return false; // retain extrema until the logger accepts them
     reset(diag);
     executionSum=executionCount=0;
     callbackGroups={};
+    profile.reset();
     elapsed=0;
     return true;
   }

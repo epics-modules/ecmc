@@ -14,6 +14,7 @@
 #include "ecmcAsynDataItem.h"
 #include "ecmcOctetIF.h"  // LOG macros
 #include "ecmcAsynPortDriver.h"
+#include "ecmcThreadTiming.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -355,6 +356,13 @@ int ecmcAsynDataItem::refreshParam(int force, uint8_t *data, size_t bytes) {
       ERROR_ASYN_REFRESH_FAIL);
     return ERROR_ASYN_REFRESH_FAIL;
   }
+  // Count successful scalar submissions, not change notifications or arrays.
+  if (asynType==asynParamUInt32Digital || asynType==asynParamInt32 ||
+      asynType==asynParamFloat64
+#ifdef ECMC_ASYN_ASYNPARAMINT64
+      || asynType==asynParamInt64
+#endif
+      ) ecmcThreadTiming::noteScalarRefresh();
   return 0;
 }
 

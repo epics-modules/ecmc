@@ -60,6 +60,8 @@ static unsigned int counter                          = 0;
 static ecmcThreadTiming::Window threadTimingWindow;
 // Cyclic-thread-only marker for the cycle whose duration is read next.
 static bool threadTimingCallbacks=false;
+static uint32_t threadTimingScalarRefreshes=0;
+static uint32_t threadTimingDispatchNs=0;
 // Fixed storage, no asyn publication from this object. Admission remains
 // closed until the independent sampler service is installed.
 
@@ -178,8 +180,15 @@ void updateAsynParams(int force) {
 
     if (localAsynPort->getAllowRtThreadCom()) {
       threadTimingCallbacks=true;
-      localAsynPort->callParamCallbacks(ECMC_ASYN_DEFAULT_LIST,
-                                        ECMC_ASYN_DEFAULT_ADDR);
+      if (threadTimingWindow.profile.enabled) {
+        struct timespec before, after;
+        clock_gettime(CLOCK_MONOTONIC,&before);
+        localAsynPort->callParamCallbacks(ECMC_ASYN_DEFAULT_LIST,ECMC_ASYN_DEFAULT_ADDR);
+        clock_gettime(CLOCK_MONOTONIC,&after);
+        threadTimingDispatchNs=DIFF_NS(before,after);
+      } else {
+        localAsynPort->callParamCallbacks(ECMC_ASYN_DEFAULT_LIST,ECMC_ASYN_DEFAULT_ADDR);
+      }
 
       /* refresh updated counter (To know in epics when refresh have been made)
       waveform*/
@@ -492,6 +501,10 @@ void cyclic_task(void *usr) {
   // Initialize the mailbox before entering the cyclic loop.
   (void)ecmcThreadTiming::mailbox();
 
+  const char *profileAsyn=getenv("ECMC_THREAD_ASYN_PROFILE");
+  threadTimingWindow.profile.enabled=profileAsyn && strcmp(profileAsyn,"1")==0;
+  threadTimingScalarRefreshes=threadTimingDispatchNs=0;
+  ecmcThreadTiming::scalarRefreshCounter()=threadTimingWindow.profile.enabled ? &threadTimingScalarRefreshes : nullptr;
   uint64_t samplerCycle = 0;
   threadTimingCallbacks=false;
   ecmcLogBufferSetCyclicProducer(true);
@@ -570,6 +583,7 @@ void cyclic_task(void *usr) {
     // The first iteration has no completed preceding cycle.
     if (samplerCycle) {
       threadTimingWindow.recordExecution(threadDiag.exec_ns,threadTimingCallbacks);
+      threadTimingWindow.profile.record(threadDiag.exec_ns,threadTimingScalarRefreshes,threadTimingCallbacks,threadTimingDispatchNs);
       if (threadDiag.exec_ns > threadDiag.exec_max_ns) {
         threadDiag.exec_max_ns = threadDiag.exec_ns;
       }
@@ -579,6 +593,7 @@ void cyclic_task(void *usr) {
     }
 
     threadTimingCallbacks=false;
+    threadTimingScalarRefreshes=threadTimingDispatchNs=0;
 
     if (threadDiag.sendperiod_ns > threadDiag.send_max_ns) {
       threadDiag.send_max_ns = threadDiag.sendperiod_ns;
@@ -845,6 +860,7 @@ void cyclic_task(void *usr) {
     }
   }  // enc of RT-loop
 
+  ecmcThreadTiming::scalarRefreshCounter()=nullptr;
   ecmcSampler.exit();
   ecmcLogBufferSetCyclicProducer(false);
   clearControllerErrorObjectsRT();

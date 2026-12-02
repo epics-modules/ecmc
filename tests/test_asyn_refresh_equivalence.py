@@ -28,6 +28,7 @@ enum asynParamType { asynParamUInt32Digital, asynParamInt32, asynParamFloat64,
   asynParamInt8Array, asynParamInt16Array, asynParamInt32Array,
   asynParamFloat32Array, asynParamFloat64Array, asynParamInt64,
   asynParamInt64Array, unknown };
+namespace ecmcThreadTiming { inline void noteScalarRefresh() {} }
 void asynPrint(void *, int, const char *, ...) {}
 struct Port {
   int result=0;
