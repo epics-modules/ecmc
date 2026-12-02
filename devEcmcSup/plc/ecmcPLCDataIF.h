@@ -83,6 +83,8 @@ public:
   const char*         getExprTkVarName();
   int                 validate();
   int                 setReadOnly(int readOnly);
+  // Fixed-address, configuration-only data; retain legacy subscriber refresh.
+  void                setConfigurationDiagnostic() { readOnly_ = configurationDiagnostic; }
   int                 updateAsyn(int force);
   void                errorReset();
 
@@ -116,6 +118,7 @@ private:
   ecmcDataSourceType source_;
   std::string varName_;
   std::string exprTkVarName_;
+  enum { configurationDiagnostic = 2 };
   int readOnly_;
   int plcIndex_;
   ecmcAsynPortDriver *asynPortDriver_;

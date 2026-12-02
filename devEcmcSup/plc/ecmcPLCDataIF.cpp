@@ -1094,6 +1094,8 @@ int ecmcPLCDataIF::initAsyn() {
 
 int ecmcPLCDataIF::updateAsyn(int force) {
   if (asynDataItem_) {
+    if (!force && readOnly_ == configurationDiagnostic &&
+        !asynDataItem_->linkedToAsynClient() && !asynDataItem_->hasDataUpdatedCallbacks()) return 0;
     asynDataItem_->refreshParamRT(force);
   }
   return 0;

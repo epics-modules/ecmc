@@ -114,6 +114,8 @@ static int setName(pthread_t, const char *) { return 0; }
 #define ECMC_PRE_ALLOCATION_SIZE 4096
 #define ECMC_ASYN_MAIN_PAR_STATUS_ID 0
 static struct { int status; } threadDiag;
+static int publishedStatus = -1;
+static void ecmcRtLoggerPortDriverSetMcuThreadStatus(int status) { publishedStatus = status; }
 struct Param { void refreshParamRT(int) {} } param;
 static Param *mainAsynParams[] = {&param};
 static int epicsCalls, failures, locks, lockResult;
@@ -152,6 +154,7 @@ int main() {
     int rc = startRTthread();
     CHECK(epicsCalls == (failures ? 2 : 1));
     CHECK(threadDiag.status == (failures ? 0 : 1));
+    CHECK(publishedStatus == threadDiag.status);
     CHECK(rc == (failures == 2 ? ERROR_MAIN_RT_THREAD_CREATE_FAILED : 0));
     CHECK(locks == (failures == 2 ? 0 : 1));
   }

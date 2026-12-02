@@ -12,6 +12,7 @@
 
 #include "ecmcPLCMain.h"
 #include "ecmcRtLogger.h"
+#include "ecmcRtLoggerPortDriver.h"
 #include <algorithm>
 
 extern app_mode_type appModeCmd, appModeStat;
@@ -1221,8 +1222,9 @@ int ecmcPLCMain::addPLCDefaultVariables(int plcIndex, int skipCycles) {
   if (errorCode) {
     return errorCode;
   }
-  dataIF->setReadOnly(1);
+  dataIF->setConfigurationDiagnostic();
   dataIF->setData(1 / mcuFreq_ * (skipCycles + 1));
+  ecmcRtLoggerPortDriverSetPlcScanTime(plcIndex, dataIF->getData());
 
   // Add plc<index>.firstscan
   errorCode =
@@ -1287,10 +1289,9 @@ int ecmcPLCMain::updateAllScanTimeVars(int plcIndex) {
   char varName[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
 
   if (plcs_[plcIndex]) {
-    int chars = snprintf(varName,
-                         EC_MAX_OBJECT_PATH_CHAR_LENGTH - 1,
-                         ECMC_PLC_DATA_STR "%d." ECMC_PLC_SCAN_TIME_DATA_STR,
-                         plcIndex);
+    int chars = plcIndex < ECMC_MAX_PLCS ?
+      snprintf(varName, sizeof(varName), ECMC_PLC_DATA_STR "%d." ECMC_PLC_SCAN_TIME_DATA_STR, plcIndex) :
+      snprintf(varName, sizeof(varName), ECMC_AX_STR "%d." ECMC_PLC_DATA_STR "." ECMC_PLC_SCAN_TIME_DATA_STR, plcIndex - ECMC_MAX_PLCS);
 
     if (chars >= EC_MAX_OBJECT_PATH_CHAR_LENGTH - 1) {
       return setErrorID(__FILE__,
@@ -1306,8 +1307,9 @@ int ecmcPLCMain::updateAllScanTimeVars(int plcIndex) {
     }
 
     if (dataIF) {
-      dataIF->setReadOnly(1);
+      dataIF->setConfigurationDiagnostic();
       dataIF->setData(plcs_[plcIndex]->getSampleTime());
+      ecmcRtLoggerPortDriverSetPlcScanTime(plcIndex, dataIF->getData());
     }
   }
 

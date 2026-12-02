@@ -323,6 +323,7 @@ public:
     createRequiredParam("ecmc.error.msg", asynParamInt8Array, &mcuErrorMsgParam_);
     createRequiredParam("ecmc.thread.status", asynParamUInt32Digital, &mcuThreadStatusParam_);
     setUIntDigitalParam(0, mcuThreadStatusParam_, 0, 0xffffffffu);
+    createRequiredParam("RTLOG_PLC_SCAN_TIME", asynParamFloat64, &plcScanTimeParam_);
     createRequiredParam("RTLOG_PLC_DIAG_CMD", asynParamInt32, &plcDiagCmd_);
     createRequiredParam("RTLOG_PLC_DIAG_STAT", asynParamInt32, &plcDiagStat_);
     createRequiredParam("RTLOG_PLC_DIAG_DATA", asynParamInt8Array, &plcDiagData_);
@@ -940,7 +941,7 @@ public:
       return asynError;
     }
 
-    if (pasynUser->reason==plcProfileCount_) return asynError;
+    if (pasynUser->reason==plcProfileCount_ || pasynUser->reason==plcScanTimeParam_) return asynError;
     for (int k=0;k<ecmcPlcProfile::phases;++k)
       if (pasynUser->reason==plcProfileAvg_[k] || pasynUser->reason==plcProfileMax_[k]) return asynError;
     int axis = 0;
@@ -964,6 +965,12 @@ public:
     setDoubleParam(axis, pasynUser->reason, value);
     callParamCallbacks(axis);
     return asynSuccess;
+  }
+
+  void setPlcScanTime(int plc, double seconds) {
+    if (!ecmcPlcDiagnostic::valid(plc) || lock()!=asynSuccess) return;
+    setDoubleParam(plc, plcScanTimeParam_, seconds);
+    unlock();
   }
 
   void publishMessage(int level,
@@ -1118,6 +1125,7 @@ private:
     callParamCallbacks(0);
   }
   int plcDiagCmd_=0, plcDiagStat_=0, plcDiagData_=0;
+  int plcScanTimeParam_=0;
   int plcProfileEnable_=0, plcProfileReset_=0, plcProfileCount_=0;
   int plcProfileAvg_[ecmcPlcProfile::phases]{}, plcProfileMax_[ecmcPlcProfile::phases]{};
   void clearPlcProfile(int plc) {
@@ -1813,6 +1821,10 @@ int ecmcRtLoggerPortDriverGetCountEnableCommands(int axisIndex) {
     return 0;
   }
   return countEnableCommands_[axisIndex].load(std::memory_order_acquire);
+}
+
+void ecmcRtLoggerPortDriverSetPlcScanTime(int plc, double seconds) {
+  if (portDriver_) portDriver_->setPlcScanTime(plc, seconds);
 }
 
 void ecmcRtLoggerPortDriverSetMcuError(int error) {
