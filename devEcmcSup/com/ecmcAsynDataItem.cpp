@@ -464,11 +464,15 @@ void ecmcAsynDataItem::seedSlaveRefreshPhase() {
   if (sscanf(paramInfo_.name,"ec%d.s%d.%n",&master,&slave,&used)==2 &&
       used>0 && master>=0 && slave>=0 && paramInfo_.name[used]) {
     const char *enabled=getenv("ECMC_ASYN_STAGGER_SLAVES");
-    if (!enabled || strcmp(enabled,"1")!=0) return;
+    const char *setting=getenv("ECMC_ASYN_STAGGER");
+    if (setting ? strcmp(setting,"legacy")!=0 :
+        (!enabled || strcmp(enabled,"1")!=0)) return;
     group=static_cast<unsigned>(slave)+3u*static_cast<unsigned>(master);
   } else {
     const char *enabled=getenv("ECMC_ASYN_STAGGER_AXES");
-    if (!enabled || strcmp(enabled,"1")!=0) return;
+    const char *setting=getenv("ECMC_ASYN_STAGGER");
+    if (setting ? strcmp(setting,"legacy")!=0 :
+        (!enabled || strcmp(enabled,"1")!=0)) return;
     int axis=-1;
     used=0;
     if (sscanf(paramInfo_.name,ECMC_AX_STR "%d.%n",&axis,&used)!=1 ||

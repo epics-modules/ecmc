@@ -3,10 +3,28 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 // Startup-only bounded workload model; no hyperperiod or RT scheduler.
 namespace ecmcAsynRefreshBalance {
+struct Mode {
+  bool balanced, slaves, axes;
+  bool valid;
+};
+inline bool enabled(const char* value) { return value && std::strcmp(value,"1")==0; }
+inline Mode mode(const char* setting,const char* balanced,const char* slaves,const char* axes) {
+  if (setting) {
+    if (std::strcmp(setting,"balanced")==0) return {true,false,false,true};
+    if (std::strcmp(setting,"off")==0) return {false,false,false,true};
+    if (std::strcmp(setting,"legacy")==0) return {false,true,true,true};
+    return {false,false,false,false};
+  }
+  if (balanced || slaves || axes)
+    return {enabled(balanced),enabled(slaves),enabled(axes),true};
+  // Retain opt-in during RC validation.
+  return {false,false,false,true};
+}
 struct Group {
   unsigned period;
   unsigned weight;

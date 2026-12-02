@@ -11,6 +11,18 @@ program = r'''
 #include <cassert>
 using namespace ecmcAsynRefreshBalance;
 int main() {
+  auto m=mode(nullptr,nullptr,nullptr,nullptr);
+  assert(m.valid && !m.balanced && !m.slaves && !m.axes);
+  m=mode("balanced","0","0","0");
+  assert(m.valid && m.balanced && !m.slaves && !m.axes);
+  m=mode("off","1","1","1");
+  assert(m.valid && !m.balanced && !m.slaves && !m.axes);
+  m=mode("legacy",nullptr,nullptr,nullptr);
+  assert(m.valid && !m.balanced && m.slaves && m.axes);
+  m=mode(nullptr,"1","0","1");
+  assert(m.valid && m.balanced && !m.slaves && m.axes);
+  m=mode("typo","1","1","1");
+  assert(!m.valid && !m.balanced && !m.slaves && !m.axes);
   std::vector<Group> g={{10,25,0},{10,20,0},{10,18,0},{10,17,0},
                         {10,10,0},{10,9,0},{10,5,0},{10,4,0}};
   assign(g);
