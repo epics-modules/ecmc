@@ -135,6 +135,8 @@ public:
   char*          getDtyp();
   char*          getRecordType();
   char*          getRecordName();
+  // Startup-only: seed periodic scalar refresh phase for an EtherCAT slave.
+  void seedSlaveRefreshPhase();
   int32_t        getSampleTimeCycles();
   double         getSampleTimeMs();
   ecmcParamInfo* getParamInfo();

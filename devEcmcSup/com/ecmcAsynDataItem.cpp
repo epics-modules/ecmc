@@ -440,6 +440,30 @@ bool ecmcAsynDataItem::linkedToAsynClient() {
   return paramInfo_.initialized;
 }
 
+void ecmcAsynDataItem::seedSlaveRefreshPhase() {
+  const int cycles=paramInfo_.sampleTimeCycles;
+  if (!paramInfo_.initialized || !paramInfo_.isIOIntr || cycles<=1 ||
+      !paramInfo_.name) return;
+  switch(paramInfo_.asynType) {
+  case asynParamUInt32Digital:
+  case asynParamInt32:
+  case asynParamFloat64:
+#ifdef ECMC_ASYN_ASYNPARAMINT64
+  case asynParamInt64:
+#endif
+    break;
+  default:
+    return;
+  }
+  int master=-1,slave=-1,used=0;
+  if (sscanf(paramInfo_.name,"ec%d.s%d.%n",&master,&slave,&used)!=2 ||
+      used<=0 || master<0 || slave<0 || !paramInfo_.name[used]) return;
+  // Same master/slave and sample interval get the same initial phase.
+  const unsigned phase=(static_cast<unsigned>(slave)+
+                        3u*static_cast<unsigned>(master)) % static_cast<unsigned>(cycles);
+  asynUpdateCycleCounter_=phase;
+}
+
 int32_t ecmcAsynDataItem::getSampleTimeCycles() {
   return paramInfo_.sampleTimeCycles;
 }

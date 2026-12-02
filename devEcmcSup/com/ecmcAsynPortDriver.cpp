@@ -108,6 +108,15 @@ static void getEpicsState(initHookState state) {
     /** Make all callbacks if data arrived from callback before interrupts
       were registered (before allowCallbackEpicsState==1)
       */
+    // Keep the default startup path unchanged. Serialize optional phase seeding
+    // with the cyclic producer using the existing main-port lock.
+    if (const char *stagger=getenv("ECMC_ASYN_STAGGER_SLAVES")) {
+      if (strcmp(stagger,"1")==0 && ecmcAsynPortObj->lock()==asynSuccess) {
+        ecmcAsynPortObj->refreshAllInUseParamsRT();
+        ecmcAsynPortObj->unlock();
+        break;
+      }
+    }
     ecmcAsynPortObj->refreshAllInUseParamsRT();
 
     break;
@@ -1569,6 +1578,8 @@ static void reportParamValueYaml(FILE *fp, ecmcAsynDataItem *param) {
 }
 
 void ecmcAsynPortDriver::refreshAllInUseParamsRT() {
+  const char *stagger=getenv("ECMC_ASYN_STAGGER_SLAVES");
+  const bool seed=stagger && strcmp(stagger,"1")==0;
   for (const auto &port : auxiliaryPorts_) port->refreshAllInUseParamsRT();
   const int paramCount = ecmcParamInUseCount_;
   for (int i = 0; i < paramCount; i++) {
@@ -1579,6 +1590,7 @@ void ecmcAsynPortDriver::refreshAllInUseParamsRT() {
         continue;
       }
       param->refreshParamRT(1);
+      if(seed) param->seedSlaveRefreshPhase();
     }
   }
 }
