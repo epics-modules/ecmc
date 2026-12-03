@@ -1264,7 +1264,7 @@ int setAppModeRun(int mode) {
   }
   appModeStat = ECMC_MODE_RUNTIME;
   ecmcFastSamplerRuntimeOpen();
-  // Admission remains closed until an explicit engineering-write opt-in is wired.
+  if (plcs && plcs->onlinePlcWrites) plcs->plcWriteMailbox.open();
   ecmcLogBufferSetRuntimeMode(1);
 
   if (asynPort) {
