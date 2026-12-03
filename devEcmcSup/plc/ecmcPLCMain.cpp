@@ -1337,14 +1337,38 @@ int ecmcPLCMain::readStaticPLCVar(int plcIndex, const char  *varName,
 int ecmcPLCMain::submitOnlinePlcWrite(int plcIndex, const char* name,
                                       double value, int token) {
   // Admission lock also protects resolution against runtime close.
-  const bool accepted = plcWriteMailbox.submit(token, value, [&]() -> double* {
-    if (plcIndex < 0 || plcIndex >= ECMC_MAX_PLCS + ECMC_MAX_AXES ||
-        !name || !plcs_[plcIndex] || !plcs_[plcIndex]->getCompiled()) return nullptr;
+  int targetError = ERROR_PLCS_INVALID_VAR_NAME;
+  using M = ecmcPlcWrite::Mailbox;
+  const auto result = plcWriteMailbox.submitDetailed(token, value, [&]() -> double* {
+    if (plcIndex < 0 || plcIndex >= ECMC_MAX_PLCS + ECMC_MAX_AXES) {
+      targetError = ERROR_PLCS_INDEX_OUT_OF_RANGE;
+      return nullptr;
+    }
+    if (!plcs_[plcIndex]) {
+      targetError = ERROR_PLCS_PLC_NULL;
+      return nullptr;
+    }
+    if (!plcs_[plcIndex]->getCompiled()) {
+      targetError = 0x20710;
+      return nullptr;
+    }
     auto* variable = plcs_[plcIndex]->findBindingVariable(name);
-    if (!variable || !variable->isWritableScalarVariable()) return nullptr;
+    if (!variable) return nullptr;
+    if (!variable->isWritableScalarVariable()) {
+      targetError = 0x20711;
+      return nullptr;
+    }
     return &variable->getDataRef();
   });
-  return accepted ? 0 : ERROR_PLCS_INVALID_VAR_NAME;
+  switch (result) {
+    case M::Accepted: return 0;
+    case M::Disabled: return 0x2070C;
+    case M::InvalidToken: return 0x2070D;
+    case M::InvalidValue: return 0x2070E;
+    case M::Busy: return 0x2070F;
+    case M::InvalidTarget: return targetError;
+  }
+  return ERROR_PLCS_INVALID_VAR_NAME;
 }
 
 int ecmcPLCMain::writeStaticPLCVar(int plcIndex, const char  *varName,
