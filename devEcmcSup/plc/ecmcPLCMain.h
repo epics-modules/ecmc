@@ -143,6 +143,8 @@ public:
                                  const char *varName,
                                  double      data);
   ecmcPlcWrite::Mailbox plcWriteMailbox;
+  bool onlinePlcWrites = false; // configuration only
+  int submitOnlinePlcWrite(int plcIndex, const char* name, double value, int token);
   int          validate();
   int          validate(int plcIndex);
   int          getErrorID();
