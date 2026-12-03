@@ -1334,6 +1334,19 @@ int ecmcPLCMain::readStaticPLCVar(int plcIndex, const char  *varName,
   return plcs_[plcIndex]->readStaticPLCVar(varName, data);
 }
 
+int ecmcPLCMain::submitOnlinePlcWrite(int plcIndex, const char* name,
+                                      double value, int token) {
+  // Admission lock also protects resolution against runtime close.
+  const bool accepted = plcWriteMailbox.submit(token, value, [&]() -> double* {
+    if (plcIndex < 0 || plcIndex >= ECMC_MAX_PLCS + ECMC_MAX_AXES ||
+        !name || !plcs_[plcIndex] || !plcs_[plcIndex]->getCompiled()) return nullptr;
+    auto* variable = plcs_[plcIndex]->findBindingVariable(name);
+    if (!variable || !variable->isWritableScalarVariable()) return nullptr;
+    return &variable->getDataRef();
+  });
+  return accepted ? 0 : ERROR_PLCS_INVALID_VAR_NAME;
+}
+
 int ecmcPLCMain::writeStaticPLCVar(int plcIndex, const char  *varName,
                                    double data) {
   CHECK_PLC_RETURN_IF_ERROR(plcIndex);
