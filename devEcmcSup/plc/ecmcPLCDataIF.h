@@ -76,6 +76,10 @@ public:
     return needsRead() && !readOnly_;
   }
   ecmcDataItem*        getDataItem() { return asynDataItem_; }
+  bool isWritableScalarVariable() const {
+    return !readOnly_ && (source_ == ECMC_RECORDER_SOURCE_STATIC_VAR ||
+                         source_ == ECMC_RECORDER_SOURCE_GLOBAL_VAR);
+  }
   double&             getDataRef();
   double              getData();
   void                setData(double data);
