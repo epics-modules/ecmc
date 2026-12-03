@@ -1706,6 +1706,12 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
     return deletePLC(iValue);
   }
 
+  if (strncmp(myarg_1, "SetOnlinePlcWrites(", sizeof("SetOnlinePlcWrites(")-1) == 0) {
+    int end = 0;
+    nvals = sscanf(myarg_1, "SetOnlinePlcWrites(%d)%n", &iValue, &end);
+    if (nvals == 1 && end && !myarg_1[end]) return setOnlinePlcWrites(iValue);
+  }
+
   /// "Cfg.SetPLCEnable(int index,int enable)"
   nvals = sscanf(myarg_1, "SetPLCEnable(%d,%d)", &iValue, &iValue2);
 
@@ -5351,6 +5357,25 @@ static int motorHandleOneArgWithOrigin(const char *myarg_1,
 
   if (nvals == 3) {
     SEND_OK_OR_ERROR_AND_RETURN(writeEcEntry(iValue, iValue2, iValue3));
+  }
+
+  if (strncmp(myarg_1, "WritePLCVarOnce(", sizeof("WritePLCVarOnce(")-1) == 0) {
+    int end = 0;
+    nvals = sscanf(myarg_1, "WritePLCVarOnce(%d,%95[^,],%lf,%d)%n",
+                   &iValue, cIdBuffer, &dValue1, &iValue2, &end);
+    if (nvals == 4 && end && !myarg_1[end]) {
+      SEND_OK_OR_ERROR_AND_RETURN(submitOnlinePlcWrite(iValue, cIdBuffer, dValue1, iValue2));
+    }
+  }
+  if (strcmp(myarg_1, "GetPLCWriteToken()") == 0) {
+    SEND_RESULT_OR_ERROR_AND_RETURN_INT(getOnlinePlcWriteToken(&iValue));
+  }
+  if (strncmp(myarg_1, "GetPLCWriteStatus(", sizeof("GetPLCWriteStatus(")-1) == 0) {
+    int end = 0;
+    nvals = sscanf(myarg_1, "GetPLCWriteStatus(%d)%n", &iValue2, &end);
+    if (nvals == 1 && end && !myarg_1[end]) {
+      SEND_RESULT_OR_ERROR_AND_RETURN_INT(getOnlinePlcWriteStatus(iValue2, &iValue));
+    }
   }
 
   /*WritePLCVar(int plcIndex,const char* varName,double value)*/
