@@ -11,6 +11,11 @@ static_assert(ATOMIC_INT_LOCK_FREE == 2, "PLC writes require lock-free atomics")
 class Mailbox {
 public:
   enum State { Idle, Pending, Applying, Applied, Cancelled };
+  enum Rejection { Accepted, Disabled, InvalidToken, InvalidValue, Busy, InvalidTarget };
+  bool isOpen() {
+    std::lock_guard<std::mutex> guard(mutex_);
+    return accepting_;
+  }
   int lastToken() {
     std::lock_guard<std::mutex> guard(mutex_);
     return token_;
@@ -29,18 +34,24 @@ public:
   // a validated, stable scalar pointer or nullptr.
   template<class Resolver>
   bool submit(int token, double value, Resolver resolve) {
-    if (token <= 0 || !std::isfinite(value)) return false;
+    return submitDetailed(token, value, resolve) == Accepted;
+  }
+  template<class Resolver>
+  Rejection submitDetailed(int token, double value, Resolver resolve) {
+    if (token <= 0) return InvalidToken;
+    if (!std::isfinite(value)) return InvalidValue;
     std::lock_guard<std::mutex> guard(mutex_);
-    if (!accepting_ || token <= token_) return false;
+    if (!accepting_) return Disabled;
+    if (token <= token_) return InvalidToken;
     const int state = state_.load(std::memory_order_acquire);
-    if (state == Pending || state == Applying) return false;
+    if (state == Pending || state == Applying) return Busy;
     double* target = resolve();
-    if (!target) return false;
+    if (!target) return InvalidTarget;
     target_ = target;
     value_ = value;
     token_ = token;
     state_.store(Pending, std::memory_order_release);
-    return true;
+    return Accepted;
   }
   State status(int token) {
     std::lock_guard<std::mutex> guard(mutex_);
