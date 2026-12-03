@@ -747,6 +747,8 @@ void cyclic_task(void *usr) {
       }
     }
 
+    if (plcs) plcs->plcWriteMailbox.apply();
+
     // Motion
     // Keep each axis PLC immediately before its axis; moving all PLCs together
     // would change which commands and feedback are visible in this cycle.
@@ -878,6 +880,7 @@ void cyclic_task(void *usr) {
   // The cyclic loop has ended and all RT locks have been released. Close
   // sampler admission and finish any non-RT source lookup before allowing
   // configuration commands to invalidate the runtime source objects.
+  if (plcs) plcs->plcWriteMailbox.close();
   ecmcFastSamplerRuntimeClose();
   appModeStat = ECMC_MODE_CONFIG;
 
@@ -1261,6 +1264,7 @@ int setAppModeRun(int mode) {
   }
   appModeStat = ECMC_MODE_RUNTIME;
   ecmcFastSamplerRuntimeOpen();
+  // Admission remains closed until an explicit engineering-write opt-in is wired.
   ecmcLogBufferSetRuntimeMode(1);
 
   if (asynPort) {
