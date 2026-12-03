@@ -123,7 +123,9 @@ struct Task {
   void execute() { ++calls; trace.push_back(name); }
   int exeRTFunc(int) { ++calls; trace.push_back(name); return result; }
 };
+ #include "ecmcPlcWriteMailbox.h"
 struct Plc {
+  ecmcPlcWrite::Mailbox plcWriteMailbox;
   bool dataInputs = false;
   bool sparse = false;
   bool hasPLC(int id) const { return !sparse || id == ECMC_MAX_PLCS + 7; }
@@ -558,6 +560,8 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++11', '-O2',
                     '-I' + str(ROOT / 'devEcmcSup/com'),
                     '-I' + str(ROOT / 'devEcmcSup/ethercat'),
+                    '-I' + str(ROOT / 'devEcmcSup/plc'),
+                    '-pthread',
                     '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(exe)],
                    check=True)
     subprocess.run([str(exe)], check=True)
