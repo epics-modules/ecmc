@@ -490,6 +490,10 @@ int loadPLCLibFile(int   index,
  * \note Example: Write 100.0 to variable static.test in plc 5\n
  * "WritePLCVar(5,static.test,100.0)" //Command string to ecmcCmdParser.c.\n
  */
+int setOnlinePlcWrites(int enable);
+int submitOnlinePlcWrite(int index, const char* name, double value, int token);
+int getOnlinePlcWriteStatus(int token, int* status);
+int getOnlinePlcWriteToken(int* token);
 int writePLCVar(int         index,
                 const char *varName,
                 double      value);
