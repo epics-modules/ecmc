@@ -5,6 +5,8 @@
 #include "ecmcIoConfig.h"
 #include "asynPortDriver.h"
 #include "epicsThread.h"
+#include "epicsExit.h"
+#include <thread>
 #include "envDefs.h"
 #include <algorithm>
 #include <chrono>
@@ -116,10 +118,29 @@ public:
     setIntegerParam(publishRate_,20);
   }
 
+  // Called with control held, only after a valid start request.
   bool startPublisher() {
-    return epicsThreadCreate("ecmcSamplerPub",epicsThreadPriorityLow,
-      epicsThreadGetStackSize(epicsThreadStackMedium),
-      [](void *p){static_cast<Port *>(p)->publisher();},this)!=nullptr;
+    if (shutdown_) return false;
+    if (publisherThread_.joinable()) return true;
+    try {
+      publisherThread_=std::thread([this]{publisher();});
+      return true;
+    } catch (...) { return false; }
+  }
+
+  static void atExit(void *arg) {
+    static_cast<Port *>(arg)->shutdownPublisher();
+  }
+  void shutdownPublisher() {
+    {
+      std::lock_guard<std::mutex> guard(control);
+      accepting=false;
+      shutdown_=true;
+      ecmcSampler.requestStop();
+      wakePublisher.notify_all();
+    }
+    // Do not hold control or an asyn port lock across join.
+    if (publisherThread_.joinable()) publisherThread_.join();
   }
 
   asynStatus writeOctet(asynUser *u,const char *value,size_t n,size_t *actual) override {
@@ -166,7 +187,7 @@ private:
   asynStatus arm() {
     std::lock_guard<std::mutex> lock(control);
     rejectedChannel_=0;
-    if (!accepting || !prepareIdle()) return asynError;
+    if (!accepting || shutdown_ || !prepareIdle()) return asynError;
     ecmcSamplerRuntime::Sampler::Bindings bindings{};
     unsigned channels=0;
     std::array<unsigned,Core::MaxChannels> slots{};
@@ -191,6 +212,7 @@ private:
     if (!std::isfinite(requested) || requested>4096.5 || requested<0.5) return asynError;
     const unsigned samples=static_cast<unsigned>(std::lround(requested));
     if (!samples || samples>4096) return asynError;
+    if (!startPublisher()) return asynError;
     if (!ecmcSampler.armStream(bindings,channels,divisorValue_,samples)) return asynError;
     activeSlots_=slots; activeChannels_=channels;
     samplesValue_=samples; rateValue_=rate;
@@ -268,7 +290,8 @@ private:
     using Clock=std::chrono::steady_clock;
     for (;;) {
       std::unique_lock<std::mutex> ctl(control);
-      wakePublisher.wait(ctl,[this]{return streamActive_;});
+      wakePublisher.wait(ctl,[this]{return shutdown_ || streamActive_;});
+      if (shutdown_) return;
       auto *block=ecmcSampler.acquireBlock();
       if (!block) {
         const auto state=ecmcSampler.state();
@@ -294,8 +317,10 @@ private:
       for (unsigned group=0;group<groups;++group) {
         const auto due=start+std::chrono::duration_cast<Clock::duration>(
             std::chrono::duration<double>(interval*group/groups));
-        const double delay=std::chrono::duration<double>(due-Clock::now()).count();
-        if (delay>0) epicsThreadSleep(delay);
+        {
+          std::unique_lock<std::mutex> guard(control);
+          if (wakePublisher.wait_until(guard,due,[this]{return shutdown_;})) break;
+        }
         if (lock()!=asynSuccess) continue;
         for (unsigned c=group*4;c<std::min(channels,(group+1)*4);++c) {
           const unsigned slot=slots[c];
@@ -320,6 +345,7 @@ private:
       }
       ctl.lock();
       ecmcSampler.releaseBlock();
+      if (shutdown_) { streamActive_=false; return; }
     }
   }
   void add(const char *name,asynParamType type,int &id) {
@@ -336,6 +362,8 @@ private:
   int divisorValue_=1,samplesValue_=0,sessionValue_=0,publishRateValue_=20;
   unsigned countValue_=0,activeChannels_=0;
   bool streamActive_=false;
+  bool shutdown_=false; // protected by control; never accessed by RT
+  std::thread publisherThread_;
   std::array<unsigned,Core::MaxChannels> activeSlots_{},latestCount_{};
   std::array<std::array<double,4096>,Core::MaxChannels> latest_{};
   double publishRateActValue_=0.,sequenceValue_=-1.,firstCycleValue_=0.,droppedValue_=0.;
@@ -349,7 +377,7 @@ int ecmcFastSamplerPortStart() {
   if (port) return 0;
   try {
     port=new Port;
-    if (!port->startPublisher()) { port=nullptr; return -1; }
+    if (epicsAtExit(&Port::atExit,port)!=0) { port=nullptr; return -1; }
     epicsEnvSet("ECMC_FAST_SAMPLER_LOAD", "");
     return 0;
   } catch (...) { return -1; }
