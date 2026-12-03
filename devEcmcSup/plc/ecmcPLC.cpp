@@ -218,6 +218,34 @@ int compilePLCExpr(int index) {
   return plcs->compileExpr(index);
 }
 
+extern app_mode_type appModeCmd, appModeStat;
+
+int setOnlinePlcWrites(int enable) {
+  if (appModeCmd != ECMC_MODE_CONFIG || appModeStat != ECMC_MODE_CONFIG)
+    return ERROR_MAIN_APP_MODE_ALREADY_RUNTIME;
+  if (enable != 0 && enable != 1) return ERROR_PLCS_INVALID_VAR_NAME;
+  CHECK_PLCS_RETURN_IF_ERROR();
+  plcs->onlinePlcWrites = enable != 0;
+  return 0;
+}
+
+int submitOnlinePlcWrite(int index, const char* name, double value, int token) {
+  CHECK_PLCS_RETURN_IF_ERROR();
+  return plcs->submitOnlinePlcWrite(index, name, value, token);
+}
+
+int getOnlinePlcWriteStatus(int token, int* status) {
+  CHECK_PLCS_RETURN_IF_ERROR();
+  *status = plcs->plcWriteMailbox.status(token);
+  return 0;
+}
+
+int getOnlinePlcWriteToken(int* token) {
+  CHECK_PLCS_RETURN_IF_ERROR();
+  *token = plcs->plcWriteMailbox.lastToken();
+  return 0;
+}
+
 int writePLCVar(int index, const char *varName, double value) {
   ecmcRtLoggerLogDebugSourceIndex(index,
                                   "%s/%s:%d: DEBUG: PLC write variable request: index=%d, varName=%s, value=%lf.\n",
