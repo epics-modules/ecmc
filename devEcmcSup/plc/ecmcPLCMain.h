@@ -28,6 +28,7 @@
 #include "ecmcPluginLib.h"
 #include "ecmcPLCTask.h"
 #include "ecmcPLCDataIF.h"
+#include "ecmcPlcWriteMailbox.h"
 #include "ecmcLookupTable.h"
 #include <memory>
 
@@ -141,6 +142,7 @@ public:
   int          writeStaticPLCVar(int         plcIndex,
                                  const char *varName,
                                  double      data);
+  ecmcPlcWrite::Mailbox plcWriteMailbox;
   int          validate();
   int          validate(int plcIndex);
   int          getErrorID();
