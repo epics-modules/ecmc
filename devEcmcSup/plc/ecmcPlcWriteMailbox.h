@@ -11,6 +11,10 @@ static_assert(ATOMIC_INT_LOCK_FREE == 2, "PLC writes require lock-free atomics")
 class Mailbox {
 public:
   enum State { Idle, Pending, Applying, Applied, Cancelled };
+  int lastToken() {
+    std::lock_guard<std::mutex> guard(mutex_);
+    return token_;
+  }
   void open() {
     std::lock_guard<std::mutex> guard(mutex_);
     accepting_ = true;
