@@ -1087,7 +1087,12 @@ asynStatus ecmcMotorRecordController::buildProfile() {
     return asynError;
   }
 
+  // A failed rebuild must never leave a previously prepared profile executable.
+  profileBuilt_ = false;
   if(profileValidateTime() !=asynSuccess) {
+    setIntegerParam(profileBuildState_, PROFILE_BUILD_DONE);
+    setIntegerParam(profileBuildStatus_, PROFILE_STATUS_FAILURE);
+    callParamCallbacks();
     return asynError;
   }
   
@@ -1113,6 +1118,8 @@ asynStatus ecmcMotorRecordController::buildProfile() {
            __FILE__,
            __FUNCTION__,
            __LINE__);
+    setIntegerParam(profileBuildState_, PROFILE_BUILD_DONE);
+    setIntegerParam(profileBuildStatus_, PROFILE_STATUS_FAILURE);
     setProfileMessage(profileMessage_, sizeof(profileMessage_), "Error: axis::buildProfile() returned error.\n");
     setStringParam(profileBuildMessage_, profileMessage_);
     callParamCallbacks();
@@ -1236,7 +1243,8 @@ asynStatus ecmcMotorRecordController::writeFloat64Array(asynUser *pasynUser, epi
              __LINE__);
       return asynError;
     }
-    pAxis->defineProfile(value, nElements);
+    profileBuilt_ = false;
+    return pAxis->defineProfile(value, nElements);
   } 
   else {
     asynPrint(pasynUserSelf, ASYN_TRACE_ERROR,
@@ -1434,6 +1442,21 @@ asynStatus ecmcMotorRecordController::profileValidateTime() {
   getIntegerParam(ECMC_MR_CNTRL_ADDR, profileTimeMode_, &timeMode);
   getDoubleParam(ECMC_MR_CNTRL_ADDR,  profileFixedTime_, &time);
   getDoubleParam(ECMC_MR_CNTRL_ADDR,  profileAcceleration_, &accTime);
+
+  if(pointsCount < 2 || static_cast<size_t>(pointsCount) > maxProfilePoints_) {
+    setProfileMessage(profileMessage_, sizeof(profileMessage_), "Error: Invalid profile point count.\n");
+    setStringParam(profileBuildMessage_, profileMessage_);
+    callParamCallbacks();
+    return asynError;
+  }
+
+  if(timeMode != PROFILE_TIME_MODE_FIXED &&
+     static_cast<size_t>(pointsCount) > profileTimeArraySize_) {
+    setProfileMessage(profileMessage_, sizeof(profileMessage_), "Error: Point count exceeds time array size.\n");
+    setStringParam(profileBuildMessage_, profileMessage_);
+    callParamCallbacks();
+    return asynError;
+  }
 
   if(pulseCount > 0 && pulseStartId > pointsCount) {
     LOGERR("%s/%s:%d: ERROR: Profile build rejected: start pulse id %d is higher than point count %d.\n",
