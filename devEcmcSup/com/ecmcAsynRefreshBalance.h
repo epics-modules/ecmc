@@ -70,7 +70,7 @@ inline bool objectGroupEnv(const char* name, bool parameter, char (&env)[64]) {
     if (!objectNumber(p,slave)) return false;
     std::snprintf(env,sizeof(env),"ECMC_ASYN_GROUP_EC%d_S%d",master,slave);
   } else return false;
-  return parameter ? (*p=='.' && p[1]) : *p=='\\0';
+  return parameter ? (*p=='.' && p[1]) : *p=='\0';
 }
 struct Group {
   unsigned period;
