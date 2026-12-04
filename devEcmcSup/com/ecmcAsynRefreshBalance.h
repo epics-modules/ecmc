@@ -5,6 +5,10 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include <string>
+#include <cstdlib>
+#include <cerrno>
+#include <climits>
 
 // Startup-only bounded workload model; no hyperperiod or RT scheduler.
 namespace ecmcAsynRefreshBalance {
@@ -24,6 +28,20 @@ inline Mode mode(const char* setting,const char* balanced,const char* slaves,con
     return {enabled(balanced),enabled(slaves),enabled(axes),true};
   // Default to workload-aware startup balancing unless explicitly overridden.
   return {true,false,false,true};
+}
+// Explicit groups have a separate namespace from object names.
+inline std::string groupKey(const std::string& object, int group) {
+  return group < 0 ? object : "group:" + std::to_string(group);
+}
+inline bool parseGroup(const char* value, int& group) {
+  group=-1;
+  if (!value) return true;
+  char* end=nullptr;
+  errno=0;
+  const long n=std::strtol(value,&end,10);
+  if (errno || end==value || *end || n < -1 || n > INT_MAX) return false;
+  group=static_cast<int>(n);
+  return true;
 }
 struct Group {
   unsigned period;
