@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cerrno>
 #include <climits>
+#include <cstdio>
 
 // Startup-only bounded workload model; no hyperperiod or RT scheduler.
 namespace ecmcAsynRefreshBalance {
@@ -42,6 +43,34 @@ inline bool parseGroup(const char* value, int& group) {
   if (errno || end==value || *end || n < -1 || n > INT_MAX) return false;
   group=static_cast<int>(n);
   return true;
+}
+// Parse canonical object paths or their parameter names. Non-RT only.
+inline bool objectNumber(const char*& p, int& result) {
+  if (*p<'0' || *p>'9') return false;
+  result=0;
+  do {
+    const int digit=*p++-'0';
+    if (result>(INT_MAX-digit)/10) return false;
+    result=result*10+digit;
+  } while (*p>='0' && *p<='9');
+  return true;
+}
+inline bool objectGroupEnv(const char* name, bool parameter, char (&env)[64]) {
+  if (!name) return false;
+  const char* p=name;
+  int axis=0,master=0,slave=0;
+  if (std::strncmp(p,"ax",2)==0) {
+    p+=2;
+    if (!objectNumber(p,axis)) return false;
+    std::snprintf(env,sizeof(env),"ECMC_ASYN_GROUP_AX%d",axis);
+  } else if (std::strncmp(p,"ec",2)==0) {
+    p+=2;
+    if (!objectNumber(p,master) || std::strncmp(p,".s",2)!=0) return false;
+    p+=2;
+    if (!objectNumber(p,slave)) return false;
+    std::snprintf(env,sizeof(env),"ECMC_ASYN_GROUP_EC%d_S%d",master,slave);
+  } else return false;
+  return parameter ? (*p=='.' && p[1]) : *p=='\\0';
 }
 struct Group {
   unsigned period;
