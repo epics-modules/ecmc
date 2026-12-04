@@ -1,5 +1,59 @@
 Release Notes
 ===
+# 11.2.3_RC1
+
+Changes since 11.2.1.
+
+## Realtime execution and asyn publication
+
+* Reduce cyclic execution overhead by skipping inactive axis auto-enable/auto-disable state machines, absent axis PLCs, unconfigured PLC input health links and position compare, inactive encoder power handling, unconfigured encoder readiness/touch-probe reads and unused encoder output dispatch.
+* Skip cyclic EtherCAT input/output dispatch for slaves without corresponding work, clean slow slave timing publication, empty asyn subscriber refreshes and unchanged motor-record command snapshots. Correct stale EtherCAT status PV publication.
+* Share trajectory interlock summary calculations, avoid redundant modulo operations for normalized trajectory positions and encoder correction lookup, and reduce repeated scalar conversion, range and datatype dispatch in asyn data access. Keep the live RT communication gate effective during refresh.
+* Resolve PLC axis subobjects only when needed and bind validated direct scalar reads (double and native integer fields) during configuration. Reduce redundant lookup on PLC axis writes while retaining the existing PLC variable interface.
+* Balance periodic axis and EtherCAT slave scalar publication across RT cycles by default. Anchor phases to the common cycle counter, cache fixed phases per sampling period and preserve phase across forced refreshes. Keep same-axis data coherent and retain configured sampling intervals, cycle-rate publication and forced updates. The main asyn callback dispatch remains cyclic; balancing distributes the work rather than suppressing it.
+* Configure publication staggering through `ECMC_ASYN_STAGGER`; retain the legacy independent axis/slave startup options. See the matching ECMCCFG startup configuration for integrator-facing settings.
+
+## Diagnostics
+
+* Move thread timing publication from the main asyn port to the RT logger and add mean cyclic execution time alongside min/max latency, period, execution and send timing.
+* Add optional RT profiling for cycles with/without scalar refresh work, asyn dispatch duration, scalar counts and workload bands (0–9, 10–19, 20–49, 50–79 and 80+). Add optional PLC phase timing for separating PLC execution costs from other cyclic work.
+* Publish MCU diagnostic waveform/thread status and configured PLC scan intervals through the RT logger. Retain live data access while avoiding unused legacy waveform dispatch.
+* Support non-RT publication of cumulative EtherCAT domain failure counters; initialize the diagnostic port before domain registration. Preserve the underlying domain-health accounting and keep the counter implementation out of the public logger header.
+* Deploy with matching ECMCCFG records: migrated diagnostics no longer use the legacy main-port thread timing publication. Existing EPICS PV names are maintained by the corresponding configuration; applications binding directly to asyn parameters must use the appropriate port.
+
+## Fast sampler
+
+* Extend the finite capture introduced in 11.2.1 with continuous block streaming on the dedicated `ecmcSampler` port, retaining existing source selection and finite capture support.
+* Use preallocated single-producer block storage and validated source bindings; publish immutable blocks from a paced non-RT worker, with sequence, first-cycle, dropped-block, session and actual rate diagnostics. Start the publisher lazily and join it on IOC exit.
+* Allow configurable cycle divisor and publication rate (default 20 Hz). Add optional self-describing frames carrying block metadata with the samples without additional data waveform callbacks in frame mode.
+* Keep acquisition at the configured RT sampling point and waveform publication outside the cyclic thread. Exercise buffer ownership, overflow/reset, cadence, start/stop and runtime admission in regression tests.
+
+## Online PLC variable writes
+
+* Add opt-in one-shot writes to validated writable PLC scalar variables via a lock-free mailbox. Resolve targets outside RT and consume accepted requests at the runtime boundary; reject invalid targets, duplicate/pending requests and requests outside the allowed lifecycle. Cancel outstanding requests when runtime admission is withdrawn.
+* Add ASCII commands for configuring online writes, submitting a request and checking its token/status:
+  ```
+  Cfg.SetOnlinePlcWrites(<enable>)
+  WritePLCVarOnce(<plc_index>,<variable>,<value>,<token>)
+  GetPLCWriteToken()
+  GetPLCWriteStatus(<token>)
+  ```
+* Keep runtime writes disabled unless explicitly enabled; distinguish admission and target validation failures. Preserve existing configuration-time PLC writes. Matching ECMCCFG exposes the opt-in EPICS write interface.
+
+## PVT profile lifecycle and validation
+
+* Invalidate the controller's previously built profile when position arrays are rewritten and propagate axis define failures to the caller.
+* Validate requested point count against driver storage and available time samples before building; reject fewer than two points. Publish terminal BuildState/BuildStatus failure on time validation or axis-build failure instead of leaving the controller Busy. Failed rebuilds cannot execute the previously prepared profile.
+* Clear controller and axis profile-in-progress flags before publishing successful Execute completion, allowing an immediate next build without waiting for another motor poll. Require an idle, non-busy PVT controller before reporting success and avoid redundant idle flag clearing.
+* The controller allocation (`PVT-MaxSize`) can exceed the EPICS trajectory waveform capacity because it also accommodates readback and pulse storage. Respect the configured position/time waveform capacities when submitting a profile.
+
+## Regression tests and performance validation
+
+* Add a comparative offline ten-axis motion benchmark and a CI RT benchmark workflow. Extend baseline motion traces and callback-equivalence tests.
+* Add hardware-free regression coverage for inactive dispatch paths, EtherCAT health/timing, encoder correction and output dispatch, trajectory normalization/interlock equivalence, asyn conversion and refresh cadence/balancing, PLC scalar access and mailbox lifecycle, RT logger transport and sampler streaming.
+* Matching ECMCCFG extends live slit coverage for motor-record lifecycle, retries, homing, master/slave ownership, PVT capacity and invalid-build recovery, continuous sampling and PLC communication. Live qualification is separate from hardware-free CI.
+* No change to the external EPICS/ESS motor module is included. The observed SPMG Pause-to-Stop target synchronization discrepancy remains under investigation.
+
 # 11.2.1
 * Current verification for Ex7062, MO7062
 
