@@ -1643,7 +1643,17 @@ void ecmcAsynPortDriver::balanceScalarRefreshPhases() {
           if (!(sscanf(name,ECMC_AX_STR "%d.%n",&axis,&used)==1 &&
                 used>0 && axis>=0 && name[used])) continue;
         }
-        members[{std::string(name,used),static_cast<unsigned>(info->sampleTimeCycles)}].push_back(item);
+        const std::string object(name,used);
+        // Read configuration only during startup, never in the cyclic path.
+        const std::string env = axis >= 0
+          ? "ECMC_ASYN_GROUP_AX" + std::to_string(axis)
+          : "ECMC_ASYN_GROUP_EC" + std::to_string(master) + "_S" + std::to_string(slave);
+        int group=-1;
+        if (!ecmcAsynRefreshBalance::parseGroup(getenv(env.c_str()),group)) {
+          printf("ECMC: invalid %s; independently balancing %s\\n",env.c_str(),object.c_str());
+        }
+        members[{ecmcAsynRefreshBalance::groupKey(object,group),
+                 static_cast<unsigned>(info->sampleTimeCycles)}].push_back(item);
       }
       for (const auto& child:port->auxiliaryPorts_) collect(child.get());
     };
