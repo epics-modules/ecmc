@@ -5367,6 +5367,12 @@ static int motorHandleOneArgWithOrigin(const char *myarg_1,
       SEND_OK_OR_ERROR_AND_RETURN(submitOnlinePlcWrite(iValue, cIdBuffer, dValue1, iValue2));
     }
   }
+  if (strncmp(myarg_1, "GetAsynGroup(", sizeof("GetAsynGroup(")-1) == 0) {
+    int end = 0;
+    nvals = sscanf(myarg_1, "GetAsynGroup(%63[^)])%n", cIdBuffer, &end);
+    if (nvals != 1 || !end || myarg_1[end]) return ERROR_MAIN_PARSER_INVALID_FORMAT;
+    SEND_RESULT_OR_ERROR_AND_RETURN_INT(ecmcGetAsynGroup(cIdBuffer, &iValue));
+  }
   if (strcmp(myarg_1, "GetPLCWriteToken()") == 0) {
     SEND_RESULT_OR_ERROR_AND_RETURN_INT(getOnlinePlcWriteToken(&iValue));
   }
