@@ -40,6 +40,7 @@
 
 #include "ecmcAsynPortDriver.h"
 #include "ecmcAsynRefreshBalance.h"
+#include "ecmcErrorsList.h"
 #include <functional>
 #include "ecmcSdoErrors.h"
 #include "ecmcOctetIF.h"
@@ -1644,13 +1645,11 @@ void ecmcAsynPortDriver::balanceScalarRefreshPhases() {
                 used>0 && axis>=0 && name[used])) continue;
         }
         const std::string object(name,used);
-        // Read configuration only during startup, never in the cyclic path.
-        const std::string env = axis >= 0
-          ? "ECMC_ASYN_GROUP_AX" + std::to_string(axis)
-          : "ECMC_ASYN_GROUP_EC" + std::to_string(master) + "_S" + std::to_string(slave);
+        char env[64];
         int group=-1;
-        if (!ecmcAsynRefreshBalance::parseGroup(getenv(env.c_str()),group)) {
-          printf("ECMC: invalid %s; independently balancing %s\\n",env.c_str(),object.c_str());
+        if (!ecmcAsynRefreshBalance::objectGroupEnv(name,true,env)) continue;
+        if (!ecmcAsynRefreshBalance::parseGroup(getenv(env),group)) {
+          printf("ECMC: invalid %s; independently balancing %s\n",env,object.c_str());
         }
         members[{ecmcAsynRefreshBalance::groupKey(object,group),
                  static_cast<unsigned>(info->sampleTimeCycles)}].push_back(item);
@@ -1690,6 +1689,12 @@ void ecmcAsynPortDriver::reportParamInfo(FILE             *fp,
   fprintf(fp, "    - list_index: %d\n", listIndex);
   fprintf(fp, "      name: %s\n", paramInfo->name);
   reportParamAliases(fp, param);
+  char groupEnv[64];
+  int group=-1;
+  if (ecmcAsynRefreshBalance::objectGroupEnv(paramInfo->name,true,groupEnv)) {
+    ecmcAsynRefreshBalance::parseGroup(getenv(groupEnv),group);
+    fprintf(fp, "      asyn_group: %d\n",group);
+  }
 
   if (details < 0) {
     if (cyclicWriteFlags) {
@@ -1910,6 +1915,16 @@ void ecmcAsynPortDriver::grepRecord(FILE *fp, const char *pattern) {
 
 int ecmcAsynPortDriver::getDefaultSampleTimeMs() {
   return defaultSampleTimeMS_;
+}
+
+// Read configured group metadata only; no cyclic state or callback changes.
+extern "C" int ecmcGetAsynGroup(const char* object, int* group) {
+  char env[64];
+  if (!group || !ecmcAsynRefreshBalance::objectGroupEnv(object,false,env))
+    return ERROR_MAIN_PARSER_INVALID_FORMAT;
+  if (!ecmcAsynRefreshBalance::parseGroup(getenv(env),*group))
+    return ERROR_MAIN_PARSER_INVALID_FORMAT;
+  return 0;
 }
 
 /* Configuration routine.  Called directly, or from the iocsh function below */
