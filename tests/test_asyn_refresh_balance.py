@@ -22,7 +22,7 @@ int main() {
   m=mode(nullptr,nullptr,nullptr,"1");
   assert(m.valid && !m.balanced && !m.slaves && m.axes);
   m=mode("balanced","0","0","0");
-  assert(m.valid && m.balanced && !m.slaves && !m.axes);
+  assert(m.valid && m.balanced && !m.slaves && m.axes);
   m=mode("off","1","1","1");
   assert(m.valid && !m.balanced && !m.slaves && m.axes);
   m=mode("legacy",nullptr,nullptr,nullptr);
@@ -51,6 +51,8 @@ int main() {
   assert(parseGroup("-1",id) && id==-1);
   assert(parseGroup("0",id) && id==0);
   assert(parseGroup("5",id) && id==5);
+  assert(parseGroup("1000",id) && id==1000);
+  assert(parseGroup("2147483647",id) && id==2147483647);
   for (auto invalid: {"", "-2", "5.5", "5x", "2147483648"})
     assert(!parseGroup(invalid,id) && id==-1);
   using Key=std::pair<std::string,unsigned>;
@@ -74,6 +76,44 @@ int main() {
   assert(grouped[0].phase!=grouped[1].phase);
   assert(grouped[0].phase!=grouped[2].phase);
   assert(grouped[1].phase!=grouped[2].phase);
+  // Sparse IDs do not change workload size or phase assignment.
+  auto sparse=weights;
+  sparse.clear();
+  for (const auto& entry:weights) {
+    const auto& key=entry.first;
+    sparse[{key.first=="group:5" ? groupKey("ax1.",1000) : key.first,
+            key.second}]=entry.second;
+  }
+  std::vector<Group> sparseGroups;
+  for (const auto& entry:sparse)
+    sparseGroups.push_back({entry.first.second,entry.second,0});
+  assign(sparseGroups);
+  assert(sparseGroups.size()==grouped.size());
+  for (unsigned i=0;i<grouped.size();++i)
+    assert(sparseGroups[i].phase==grouped[i].phase);
+
+  // Original object/period map versus new map with absent or default groups.
+  std::map<Key,unsigned> original, defaults;
+  const char* objects[]={"ax1.","ax2.","ax10.","ec0.s3.","ec0.s20."};
+  for (unsigned i=0;i<5;++i) {
+    for (unsigned period: {2u,10u,100u}) {
+      const unsigned weight=(i+1)*period%17+1;
+      original[{objects[i],period}]+=weight;
+      int group=0;
+      assert(parseGroup(i%2 ? "-1" : nullptr,group));
+      defaults[{groupKey(objects[i],group),period}]+=weight;
+    }
+  }
+  assert(original==defaults);
+  std::vector<Group> before,after;
+  for (const auto& entry:original)
+    before.push_back({entry.first.second,entry.second,0});
+  for (const auto& entry:defaults)
+    after.push_back({entry.first.second,entry.second,0});
+  assign(before);
+  assign(after);
+  for (unsigned i=0;i<before.size();++i)
+    assert(before[i].phase==after[i].phase);
 }
 '''
 with tempfile.TemporaryDirectory() as directory:
