@@ -46,6 +46,28 @@ int main() {
     assert(mixed[i].phase==copy[i].phase);
   }
   assert(mixed.back().phase==0);
+  // Query and report paths must resolve to the same configuration key.
+  char env[64];
+  assert(objectGroupEnv("ax1",false,env));
+  assert(std::strcmp(env,"ECMC_ASYN_GROUP_AX1")==0);
+  assert(objectGroupEnv("ax1.pos.act",true,env));
+  assert(std::strcmp(env,"ECMC_ASYN_GROUP_AX1")==0);
+  assert(objectGroupEnv("ec0.s3",false,env));
+  assert(std::strcmp(env,"ECMC_ASYN_GROUP_EC0_S3")==0);
+  assert(objectGroupEnv("ec0.s3.positionActual01",true,env));
+  assert(std::strcmp(env,"ECMC_ASYN_GROUP_EC0_S3")==0);
+  assert(objectGroupEnv("ec2.s3",false,env));
+  assert(std::strcmp(env,"ECMC_ASYN_GROUP_EC2_S3")==0);
+  for (const char* invalid: {"", "ax", "ax-1", "ax2147483648",
+                            "ax1.", "ax1.pos.act", "ec0.s",
+                            "ec0.s-1", "ec0.s2147483648",
+                            "ec2147483648.s1", "ec0.s3.extra",
+                            "plcs.plc0", "ax1junk", "ec0.s3junk"})
+    assert(!objectGroupEnv(invalid,false,env));
+  assert(!objectGroupEnv(nullptr,false,env));
+  assert(!objectGroupEnv("ax1",true,env));
+  assert(!objectGroupEnv("ax1.",true,env));
+  assert(!objectGroupEnv("ec0.s3.",true,env));
   int id=99;
   assert(parseGroup(nullptr,id) && id==-1);
   assert(parseGroup("-1",id) && id==-1);
