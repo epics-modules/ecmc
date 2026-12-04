@@ -9,10 +9,11 @@ root = Path(__file__).resolve().parents[1] / 'devEcmcSup/com'
 program = r'''
 #include "ecmcAsynRefreshBalance.h"
 #include <cassert>
+#include <map>
 using namespace ecmcAsynRefreshBalance;
 int main() {
   auto m=mode(nullptr,nullptr,nullptr,nullptr);
-  assert(m.valid && m.balanced && !m.slaves && !m.axes);
+  assert(m.valid && m.balanced && !m.slaves && m.axes);
   // Explicit experimental settings still override the new default.
   m=mode(nullptr,"0","0","0");
   assert(m.valid && !m.balanced && !m.slaves && !m.axes);
@@ -23,7 +24,7 @@ int main() {
   m=mode("balanced","0","0","0");
   assert(m.valid && m.balanced && !m.slaves && !m.axes);
   m=mode("off","1","1","1");
-  assert(m.valid && !m.balanced && !m.slaves && !m.axes);
+  assert(m.valid && !m.balanced && !m.slaves && m.axes);
   m=mode("legacy",nullptr,nullptr,nullptr);
   assert(m.valid && !m.balanced && m.slaves && m.axes);
   m=mode(nullptr,"1","0","1");
@@ -45,6 +46,34 @@ int main() {
     assert(mixed[i].phase==copy[i].phase);
   }
   assert(mixed.back().phase==0);
+  int id=99;
+  assert(parseGroup(nullptr,id) && id==-1);
+  assert(parseGroup("-1",id) && id==-1);
+  assert(parseGroup("0",id) && id==0);
+  assert(parseGroup("5",id) && id==5);
+  for (auto invalid: {"", "-2", "5.5", "5x", "2147483648"})
+    assert(!parseGroup(invalid,id) && id==-1);
+  using Key=std::pair<std::string,unsigned>;
+  std::map<Key,unsigned> weights;
+  const auto add=[&](const char* name,int group,unsigned period,unsigned weight) {
+    weights[{groupKey(name,group),period}]+=weight;
+  };
+  add("ax1.",5,10,10);
+  add("ax2.",5,10,10);
+  add("ec0.s3.",5,10,5);
+  add("ax3.",-1,10,10);
+  add("ec0.s4.",-1,10,10);
+  add("ax1.",5,20,3);
+  assert(weights.size()==4);
+  assert(weights.at(Key("group:5",10))==25);
+  assert(weights.at(Key("group:5",20))==3);
+  assert(groupKey("ax3.",-1)=="ax3.");
+  std::vector<Group> grouped;
+  for (auto entry:weights) grouped.push_back({entry.first.second,entry.second,0});
+  assign(grouped);
+  assert(grouped[0].phase!=grouped[1].phase);
+  assert(grouped[0].phase!=grouped[2].phase);
+  assert(grouped[1].phase!=grouped[2].phase);
 }
 '''
 with tempfile.TemporaryDirectory() as directory:
