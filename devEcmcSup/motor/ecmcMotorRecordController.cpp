@@ -785,9 +785,9 @@ void ecmcMotorRecordController::profilePoll() {
   int state = PROFILE_EXECUTE_DONE;
   getIntegerParam(profileExecuteState_, &state);
   
-  // Onging profile move?
+  // Ongoing profile move?
   if((ProfileExecuteState)state == PROFILE_EXECUTE_DONE) {
-    setProfileInProgress(false);
+    if (profileInProgress_) setProfileInProgress(false);
     return;
   }
 
@@ -849,7 +849,10 @@ void ecmcMotorRecordController::profilePoll() {
     setIntegerParam(profileExecuteState_, PROFILE_EXECUTE_DONE);
     setProfileMessage(profileMessage_, sizeof(profileMessage_), "Profile failure, aborting\n");
     abortProfile();
-  } else {
+  } else if (pvtBusy == 0 && pvtCtrlSMState == ECMC_PVT_IDLE) {
+    // Release every axis before publishing Done: a client may immediately
+    // build the next profile from the completion callback.
+    setProfileInProgress(false);
     setIntegerParam(profileExecuteStatus_, PROFILE_STATUS_SUCCESS);
     setIntegerParam(profileExecuteState_, PROFILE_EXECUTE_DONE);
     setProfileMessage(profileMessage_, sizeof(profileMessage_), "Profile done\n");
