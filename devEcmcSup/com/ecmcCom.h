@@ -34,6 +34,9 @@ int  ecmcInit(void *asynPortObject);
  */
 int  ecmcAddDefaultAsynParams();
 
+/** Read configured scalar publication group for axN or ecM.sN (non-RT). */
+int ecmcGetAsynGroup(const char *object, int *group);
+
 /** \brief Consume queued global motion commands from the realtime thread. */
 unsigned int ecmcTakeGlobalMotionCommands();
 
