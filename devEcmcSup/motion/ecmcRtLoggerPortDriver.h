@@ -39,6 +39,7 @@ void ecmcRtLoggerPortDriverSetAxisMotorMessage(int axis, const char *message);
 void ecmcRtLoggerPortDriverSetPlcScanTime(int plc, double seconds);
 void ecmcRtLoggerPortDriverSetMcuError(int error);
 void ecmcRtLoggerPortDriverSetMcuThreadStatus(int status);
+void ecmcRtLoggerPortDriverSetPlcWriteEnabled(bool enabled);
 int         ecmcRtLoggerPortDriverStart();
 void        ecmcRtLoggerPortDriverPublishMessage(int level,
                                                  int sourceType,
