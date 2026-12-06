@@ -881,6 +881,7 @@ void cyclic_task(void *usr) {
   // sampler admission and finish any non-RT source lookup before allowing
   // configuration commands to invalidate the runtime source objects.
   if (plcs) plcs->plcWriteMailbox.close();
+  ecmcRtLoggerPortDriverSetPlcWriteEnabled(false);
   ecmcFastSamplerRuntimeClose();
   appModeStat = ECMC_MODE_CONFIG;
 
@@ -1265,6 +1266,7 @@ int setAppModeRun(int mode) {
   appModeStat = ECMC_MODE_RUNTIME;
   ecmcFastSamplerRuntimeOpen();
   if (plcs && plcs->onlinePlcWrites) plcs->plcWriteMailbox.open();
+  ecmcRtLoggerPortDriverSetPlcWriteEnabled(plcs && plcs->plcWriteMailbox.isOpen());
   ecmcLogBufferSetRuntimeMode(1);
 
   if (asynPort) {
