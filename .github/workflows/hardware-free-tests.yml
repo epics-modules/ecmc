@@ -54,4 +54,4 @@ jobs:
           "$CC" --version
           "$CXX" --version
       - name: Run hardware-free tests
-        run: python3 tests/run_tests.py --verbose
+        run: python3 tests/run_tests.py --verbose --strict
