@@ -61,6 +61,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('-v', '--verbose', action='store_true',
                         help='also print output from passing tests')
+    parser.add_argument('--strict', action='store_true',
+                        help='fail if any regression script reports SKIP:')
     parser.add_argument('--timeout', type=float, default=120,
                         help='maximum seconds per script (default: 120)')
     args = parser.parse_args()
@@ -80,6 +82,7 @@ def main():
         return 1
 
     failures = 0
+    skipped = 0
     for test in tests:
         print(f'RUN  {test.name}', flush=True)
         started = time.monotonic()
@@ -96,15 +99,22 @@ def main():
             except subprocess.TimeoutExpired:
                 passed = False
                 detail = f' (timeout after {args.timeout:g}s)'
+            output.seek(0)
+            was_skipped = passed and any(line.lstrip().startswith('SKIP:') for line in output)
             failures += not passed
-            print(f'{"PASS" if passed else "FAIL"} {test.name}{detail} '
+            skipped += was_skipped
+            status = 'SKIP' if was_skipped else 'PASS' if passed else 'FAIL'
+            print(f'{status} {test.name}{detail} '
                   f'[{time.monotonic() - started:.2f}s]', flush=True)
-            if args.verbose or not passed:
+            if args.verbose or not passed or was_skipped:
                 output.seek(0)
                 for line in output:
                     print(line, end='')
-    print(f'\n{len(tests) - failures}/{len(tests)} passed; {failures} failed.')
-    return 1 if failures else 0
+    print(f'\n{len(tests) - failures - skipped}/{len(tests)} passed; '
+          f'{failures} failed; {skipped} skipped.')
+    if args.strict and skipped:
+        print('Strict mode: skipped regression scripts count as a failure.', file=sys.stderr)
+    return int(bool(failures or (args.strict and skipped)))
 
 
 if __name__ == '__main__':
