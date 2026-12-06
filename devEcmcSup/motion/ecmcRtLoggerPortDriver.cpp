@@ -40,6 +40,7 @@ namespace {
 static_assert(ATOMIC_INT_LOCK_FREE == 2, "MCU diagnostics require lock-free int atomics");
 std::atomic<int> mcuError{ERROR_MAIN_IN_STARTUP_PHASE};
 std::atomic<int> mcuThreadStatus{0};
+std::atomic<int> plcWriteEnabled{0};
 struct DomainFailPublication {
   int master=0, domain=0, param=-1;
   ecmcEcDiag::Counter counter;
@@ -323,6 +324,8 @@ public:
     createRequiredParam("ecmc.error.msg", asynParamInt8Array, &mcuErrorMsgParam_);
     createRequiredParam("ecmc.thread.status", asynParamUInt32Digital, &mcuThreadStatusParam_);
     setUIntDigitalParam(0, mcuThreadStatusParam_, 0, 0xffffffffu);
+    createRequiredParam("RTLOG_PLC_WRITE_ENABLED", asynParamInt32, &plcWriteEnabledParam_);
+    setIntegerParam(0, plcWriteEnabledParam_, 0);
     createRequiredParam("RTLOG_PLC_SCAN_TIME", asynParamFloat64, &plcScanTimeParam_);
     createRequiredParam("RTLOG_PLC_DIAG_CMD", asynParamInt32, &plcDiagCmd_);
     createRequiredParam("RTLOG_PLC_DIAG_STAT", asynParamInt32, &plcDiagStat_);
@@ -581,6 +584,12 @@ public:
   }
 
   asynStatus readInt32(asynUser *pasynUser, epicsInt32 *value) override {
+    if (pasynUser && value && pasynUser->reason == plcWriteEnabledParam_) {
+      int addr = 0;
+      if (getAddress(pasynUser, &addr) || addr != 0) return asynError;
+      *value = plcWriteEnabled.load(std::memory_order_acquire);
+      return asynSuccess;
+    }
     if (pasynUser && value && pasynUser->reason==plcDiagStat_) {
       int addr=0;
       if (getAddress(pasynUser,&addr) || !ecmcPlcDiagnostic::valid(addr)) return asynError;
@@ -726,6 +735,7 @@ public:
   }
 
   asynStatus writeInt32(asynUser *pasynUser, epicsInt32 value) override {
+    if (pasynUser && pasynUser->reason == plcWriteEnabledParam_) return asynError;
     if (pasynUser) {
       for (int param : threadTimingParam_) if (pasynUser->reason==param) return asynError;
     }
@@ -1056,10 +1066,15 @@ public:
 
 private:
   int mcuErrorMsgParam_ = 0, mcuThreadStatusParam_ = 0;
+  int plcWriteEnabledParam_ = 0, publishedPlcWriteEnabled_ = 0;
   int publishedMcuError_ = ERROR_MAIN_IN_STARTUP_PHASE;
   int publishedMcuThreadStatus_ = 0;
   bool mcuErrorPublished_ = false;
   void publishMcuDiagnostics() {
+    const int enabled = plcWriteEnabled.load(std::memory_order_acquire);
+    if (enabled != publishedPlcWriteEnabled_ &&
+        setIntegerParam(0, plcWriteEnabledParam_, enabled) == asynSuccess &&
+        callParamCallbacks(0) == asynSuccess) publishedPlcWriteEnabled_ = enabled;
     const int error = mcuError.load(std::memory_order_relaxed);
     if (!mcuErrorPublished_ || error != publishedMcuError_) {
       const char *message = ecmcError::convertErrorIdToString(error);
@@ -1863,4 +1878,8 @@ void ecmcRtLoggerPortDriverSetAxisMotorMessage(int axis, const char *message) {
   const size_t length = strlen(message);
   for (size_t i = 0; i < 40; ++i) state.motorMessage[i].store(i < length && i < 39 ? message[i] : 0);
   state.motorVersion.fetch_add(1);
+}
+
+void ecmcRtLoggerPortDriverSetPlcWriteEnabled(bool enabled) {
+  plcWriteEnabled.store(enabled ? 1 : 0, std::memory_order_release);
 }
