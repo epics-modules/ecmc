@@ -13,6 +13,8 @@ Changes since 11.2.1.
 * Resolve PLC axis subobjects only when needed and bind validated direct scalar reads (double and native integer fields) during configuration. Reduce redundant lookup on PLC axis writes while retaining the existing PLC variable interface.
 * Balance periodic axis and EtherCAT slave scalar publication across RT cycles by default. Anchor phases to the common cycle counter, cache fixed phases per sampling period and preserve phase across forced refreshes. Keep same-axis data coherent and retain configured sampling intervals, cycle-rate publication and forced updates. The main asyn callback dispatch remains cyclic; balancing distributes the work rather than suppressing it.
 * Configure publication staggering through `ECMC_ASYN_STAGGER`; retain the legacy independent axis/slave startup options. See the matching ECMCCFG startup configuration for integrator-facing settings.
+* Add optional startup-only explicit asyn publication groups for axes and EtherCAT slaves. Objects assigned the same non-negative group ID share a publication phase for each common sampling period; different periods retain their own cadence. Group `-1` (default) preserves independent object balancing. Sparse group IDs are supported; no runtime group reconfiguration or additional cyclic scheduling work is required. Matching ECMCCFG supplies `ASYN_GROUP` configuration.
+* Include configured `asyn_group` metadata in `ecmcReport` and `ecmcGrepParam` parameter output. Add the non-RT ASCII query `GetAsynGroup(axN)` / `GetAsynGroup(ecM.sN)` for clients and diagnostic readbacks; reject malformed object paths.
 
 ## Diagnostics
 
@@ -40,6 +42,8 @@ Changes since 11.2.1.
   GetPLCWriteStatus(<token>)
   ```
 * Keep runtime writes disabled unless explicitly enabled; distinguish admission and target validation failures. Preserve existing configuration-time PLC writes. Matching ECMCCFG exposes the opt-in EPICS write interface.
+* Require configuration-mode opt-in (`Cfg.SetOnlinePlcWrites(1)`, or `PLC_WRITE=1` in matching ECMCCFG); the default is disabled. Permission cannot be changed while ECMC is in runtime. Existing explicitly configured PLC variable PVs are unaffected by this one-shot mailbox gate.
+* Expose the actual IOC-wide mailbox admission state as read-only `RTLOG_PLC_WRITE_ENABLED` (Int32, address 0, `ecmcRTLog`), published on change outside the cyclic thread. Matching ECMCCFG provides `MCU-PlcWriteEna-RB` (0 = disabled, 1 = enabled), allowing commissioning clients to distinguish configured permission from runtime admission. An enabled mailbox does not guarantee acceptance of an individual request.
 
 ## PVT profile lifecycle and validation
 
@@ -52,8 +56,10 @@ Changes since 11.2.1.
 
 * Add a comparative offline ten-axis motion benchmark and a CI RT benchmark workflow. Extend baseline motion traces and callback-equivalence tests.
 * Add hardware-free regression coverage for inactive dispatch paths, EtherCAT health/timing, encoder correction and output dispatch, trajectory normalization/interlock equivalence, asyn conversion and refresh cadence/balancing, PLC scalar access and mailbox lifecycle, RT logger transport and sampler streaming.
+* Extend publication balancing regressions for explicit groups, sparse IDs, mixed sampling periods, unchanged default scheduling and diagnostic object-path parsing.
+* Make the hardware-free runner report skipped scripts separately and enforce zero skips with `--strict` in GCC and Clang CI. Run the motor fault-reset/completion regression against the existing pinned ESS motor checkout via `ECMC_TEST_MOTOR_SOURCE`, retaining local `MOTOR_SOURCE` compatibility. Restrict standalone axis diagnostic text test extraction to the two required setters so unrelated RT logger additions do not enter its harness. No external motor source changes.
 * Matching ECMCCFG extends live slit coverage for motor-record lifecycle, retries, homing, master/slave ownership, PVT capacity and invalid-build recovery, continuous sampling and PLC communication. Live qualification is separate from hardware-free CI.
-* No change to the external EPICS/ESS motor module is included. The observed SPMG Pause-to-Stop target synchronization discrepancy remains under investigation.
+* No change to the external EPICS/ESS motor module is included. The known SPMG Pause-to-Stop target synchronization discrepancy in the external motor-record behavior remains outside this release's changes.
 
 # 11.2.1
 * Current verification for Ex7062, MO7062
