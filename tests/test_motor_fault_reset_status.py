@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the real asyn status setter across fault completion and reset.
 
-Requires a motor source checkout: MOTOR_SOURCE points to motorApp/MotorSrc.
+Requires a motor source checkout: ECMC_TEST_MOTOR_SOURCE (or MOTOR_SOURCE)
+points to motorApp/MotorSrc.
 This checks aggregate status/ready suppression, not the full IOC callback queue.
 """
 import os
@@ -14,9 +15,10 @@ root = Path(__file__).resolve().parents[1]
 default = root.parent.parent / 'motorECMC_7.2.8.1/motor/motorApp/MotorSrc'
 if not default.exists():
     default = root.parent.parent / 'motor_ess/motorApp/MotorSrc'
-motor = Path(os.environ.get('MOTOR_SOURCE', str(default)))
+motor = Path(os.environ.get('ECMC_TEST_MOTOR_SOURCE') or
+             os.environ.get('MOTOR_SOURCE') or str(default))
 if not (motor / 'asynMotorAxis.cpp').exists():
-    print('SKIP: set MOTOR_SOURCE to the installed motor module MotorSrc directory')
+    print('SKIP: set ECMC_TEST_MOTOR_SOURCE or MOTOR_SOURCE to the motor module MotorSrc directory')
     raise SystemExit(0)
 source = (motor / 'asynMotorAxis.cpp').read_text()
 start = source.index('asynStatus asynMotorAxis::setIntegerParam(int function, int value)')
