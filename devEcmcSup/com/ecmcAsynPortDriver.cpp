@@ -1596,7 +1596,7 @@ void ecmcAsynPortDriver::refreshAllInUseParamsRT() {
   const char *setting=getenv("ECMC_ASYN_STAGGER");
   const char *stagger=getenv("ECMC_ASYN_STAGGER_SLAVES");
   const char *staggerAxes=getenv("ECMC_ASYN_STAGGER_AXES");
-  const bool seed=setting ? strcmp(setting,"legacy")==0 :
+  const bool seed=setting ? ecmcAsynRefreshBalance::isIdBased(setting) :
     ((stagger && strcmp(stagger,"1")==0) ||
      (staggerAxes && strcmp(staggerAxes,"1")==0));
   for (const auto &port : auxiliaryPorts_) port->refreshAllInUseParamsRT();

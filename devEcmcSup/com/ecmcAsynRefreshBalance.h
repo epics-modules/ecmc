@@ -18,11 +18,15 @@ struct Mode {
   bool valid;
 };
 inline bool enabled(const char* value) { return value && std::strcmp(value,"1")==0; }
+inline bool isIdBased(const char* setting) {
+  return setting && (std::strcmp(setting, "id-based") == 0 ||
+                     std::strcmp(setting, "legacy") == 0);
+}
 inline Mode mode(const char* setting,const char* balanced,const char* slaves,const char* axes) {
   if (setting) {
     if (std::strcmp(setting,"balanced")==0) return {true,false,false,true};
     if (std::strcmp(setting,"off")==0) return {false,false,false,true};
-    if (std::strcmp(setting,"legacy")==0) return {false,true,true,true};
+    if (isIdBased(setting)) return {false,true,true,true};
     return {false,false,false,false};
   }
   if (balanced || slaves || axes)

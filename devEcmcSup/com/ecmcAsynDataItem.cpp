@@ -16,6 +16,7 @@
 #include "ecmcAsynPortDriver.h"
 #include "ecmcThreadTiming.h"
 #include "ecmcAsynRefreshCycle.h"
+#include "ecmcAsynRefreshBalance.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -487,13 +488,13 @@ void ecmcAsynDataItem::seedSlaveRefreshPhase() {
       used>0 && master>=0 && slave>=0 && paramInfo_.name[used]) {
     const char *enabled=getenv("ECMC_ASYN_STAGGER_SLAVES");
     const char *setting=getenv("ECMC_ASYN_STAGGER");
-    if (setting ? strcmp(setting,"legacy")!=0 :
+    if (setting ? !ecmcAsynRefreshBalance::isIdBased(setting) :
         (!enabled || strcmp(enabled,"1")!=0)) return;
     group=static_cast<unsigned>(slave)+3u*static_cast<unsigned>(master);
   } else {
     const char *enabled=getenv("ECMC_ASYN_STAGGER_AXES");
     const char *setting=getenv("ECMC_ASYN_STAGGER");
-    if (setting ? strcmp(setting,"legacy")!=0 :
+    if (setting ? !ecmcAsynRefreshBalance::isIdBased(setting) :
         (!enabled || strcmp(enabled,"1")!=0)) return;
     int axis=-1;
     used=0;
