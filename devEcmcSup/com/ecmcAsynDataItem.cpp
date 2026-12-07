@@ -456,6 +456,9 @@ int ecmcAsynDataItem::setAsynParSampleTimeMS(double sampleTime) {
     asynUpdateCycleCounter_=0;
     preserveRefreshPhase_=false;
   }
+  if (previousCycles != paramInfo_.sampleTimeCycles) {
+    scalarRefreshPhaseOffset_.store(-1, std::memory_order_relaxed);
+  }
   return 0;
 }
 
@@ -504,7 +507,9 @@ void ecmcAsynDataItem::seedSlaveRefreshPhase() {
     group=static_cast<unsigned>(axis)+1u;
   }
   // Same group and sample interval get the same initial phase.
-  applyScalarRefreshPhase(group % static_cast<unsigned>(cycles));
+  const unsigned offset = group % static_cast<unsigned>(cycles);
+  applyScalarRefreshPhase(offset);
+  scalarRefreshPhaseOffset_.store(static_cast<int>(offset), std::memory_order_relaxed);
 }
 
 void ecmcAsynDataItem::applyScalarRefreshPhase(unsigned counter) {
@@ -521,11 +526,12 @@ void ecmcAsynDataItem::applyFixedScalarRefreshPhase(unsigned phase) {
   const double rate=dataItem_.dataUpdateRateMs;
   if (!(rate<0 || rate==mcuPeriod/1E6)) {
     applyScalarRefreshPhase(static_cast<unsigned>(cycles)-1-phase);
-    return;
+  } else {
+    ecmcAsynRefreshCycle::table.registerPeriod(static_cast<unsigned>(cycles));
+    asynUpdateCycleCounter_=ecmcAsynRefreshCycle::encode(phase);
+    preserveRefreshPhase_=true;
   }
-  ecmcAsynRefreshCycle::table.registerPeriod(static_cast<unsigned>(cycles));
-  asynUpdateCycleCounter_=ecmcAsynRefreshCycle::encode(phase);
-  preserveRefreshPhase_=true;
+  scalarRefreshPhaseOffset_.store(static_cast<int>(phase), std::memory_order_relaxed);
 }
 
 int32_t ecmcAsynDataItem::getSampleTimeCycles() {
@@ -1596,6 +1602,9 @@ asynStatus ecmcAsynDataItem::parseInfofromDrvInfo(const char *drvInfo) {
   if (asynUpdateCycleCounter_<0 && previousCycles!=paramInfo_.sampleTimeCycles) {
     asynUpdateCycleCounter_=0;
     preserveRefreshPhase_=false;
+  }
+  if (previousCycles != paramInfo_.sampleTimeCycles) {
+    scalarRefreshPhaseOffset_.store(-1, std::memory_order_relaxed);
   }
 
   // Check if TYPE option

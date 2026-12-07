@@ -13,6 +13,7 @@
 #ifndef ECMC_ASYN_DATA_ITEM_H_
 #define ECMC_ASYN_DATA_ITEM_H_
 
+#include <atomic>
 #include <bits/stdc++.h>
 #include "inttypes.h"
 #include "ecmcDefinitions.h"
@@ -142,6 +143,9 @@ public:
   void seedSlaveRefreshPhase();
   void applyScalarRefreshPhase(unsigned counter); // Startup only.
   void applyFixedScalarRefreshPhase(unsigned phase); // Startup only.
+  int getScalarRefreshPhaseOffset() const {
+    return scalarRefreshPhaseOffset_.load(std::memory_order_relaxed);
+  }
   int32_t        getSampleTimeCycles();
   double         getSampleTimeMs();
   ecmcParamInfo* getParamInfo();
@@ -228,6 +232,7 @@ private:
   ecmcParamInfo paramInfo_;
   asynParamType supportedTypes_[ERROR_ASYN_MAX_SUPPORTED_TYPES_COUNT];
   int asynUpdateCycleCounter_;
+  std::atomic<int> scalarRefreshPhaseOffset_{-1};
   int supportedTypesCounter_;
 
   // Add function to allow action on writes

@@ -41,6 +41,7 @@
 #include "ecmcAsynPortDriver.h"
 #include "ecmcAsynRefreshBalance.h"
 #include "ecmcErrorsList.h"
+#include <atomic>
 #include <functional>
 #include "ecmcSdoErrors.h"
 #include "ecmcOctetIF.h"
@@ -75,6 +76,7 @@ extern int epicsHookState;
 
 static initHookState currentEpicsState     = initHookAtIocBuild;
 static ecmcAsynPortDriver *ecmcAsynPortObj = NULL;
+static std::atomic<const char *> appliedAsynStagger{"pending"};
 
 /** Callback hook for EPICS state.
  * \param[in] state EPICS state
@@ -118,20 +120,28 @@ static void getEpicsState(initHookState state) {
       getenv("ECMC_ASYN_STAGGER_AXES"));
     if (!mode.valid) printf("ECMC: invalid ECMC_ASYN_STAGGER; staggering disabled.\n");
     const bool balanced=mode.balanced;
+    const char *applied = "off";
+    if (mode.axes && mode.slaves) applied = "id-based";
+    else if (mode.axes) applied = "id-based-axes";
+    else if (mode.slaves) applied = "id-based-slaves";
     if ((balanced || mode.slaves || mode.axes) &&
         ecmcAsynPortObj->lock()==asynSuccess) {
       ecmcAsynPortObj->refreshAllInUseParamsRT();
       if (balanced) {
-        try { ecmcAsynPortObj->balanceScalarRefreshPhases(); }
+        try {
+          ecmcAsynPortObj->balanceScalarRefreshPhases();
+          applied = "balanced";
+        }
         catch (const std::bad_alloc&) {
           printf("ECMC: startup publication balancing allocation failed; retaining existing phases.\n");
         }
       }
       ecmcAsynPortObj->unlock();
-      break;
+    } else {
+      if (balanced) printf("ECMC: startup publication balancing skipped: port lock unavailable.\n");
+      ecmcAsynPortObj->refreshAllInUseParamsRT();
     }
-    if (balanced) printf("ECMC: startup publication balancing skipped: port lock unavailable.\n");
-    ecmcAsynPortObj->refreshAllInUseParamsRT();
+    appliedAsynStagger.store(applied, std::memory_order_release);
 
     break;
   }
@@ -1694,6 +1704,12 @@ void ecmcAsynPortDriver::reportParamInfo(FILE             *fp,
   if (ecmcAsynRefreshBalance::objectGroupEnv(paramInfo->name,true,groupEnv)) {
     ecmcAsynRefreshBalance::parseGroup(getenv(groupEnv),group);
     fprintf(fp, "      asyn_group: %d\n",group);
+    const int offset = param->getScalarRefreshPhaseOffset();
+    if (offset >= 0) {
+      fprintf(fp, "      asyn_phase_offset_cycles: %d\n", offset);
+    } else {
+      fprintf(fp, "      asyn_phase_offset_cycles: null\n");
+    }
   }
 
   if (details < 0) {
@@ -1806,6 +1822,8 @@ void ecmcAsynPortDriver::report(FILE *fp, int details) {
   if (details >= 0) {
     fprintf(fp, "  general:\n");
     fprintf(fp, "    port: %s\n", portName);
+    fprintf(fp, "    asyn_stagger_applied: %s\n",
+            appliedAsynStagger.load(std::memory_order_acquire));
     fprintf(fp, "    auto_connect: %s\n",
             autoConnect_ ? "true" : "false");
     fprintf(fp, "    priority: %d\n", priority_);
