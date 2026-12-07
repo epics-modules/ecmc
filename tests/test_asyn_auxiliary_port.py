@@ -41,6 +41,7 @@ fixture = r'''
 #include <memory>
 #include <string>
 #include <vector>
+#include "ecmcAsynRefreshBalance.h"
 using asynStatus = int;
 constexpr int asynSuccess=0, asynError=1;
 constexpr int asynInt32Mask=1, asynFloat64Mask=2, asynFloat32ArrayMask=4,
@@ -162,6 +163,6 @@ with tempfile.TemporaryDirectory(prefix='ecmc-aux-port-') as directory:
     cpp, exe = Path(directory)/'aux.cpp', Path(directory)/'aux'
     cpp.write_text(fixture + constructors + methods + checks)
     subprocess.run([os.environ.get('CXX','c++'), '-std=c++17','-O2','-Wall','-Wextra','-Werror',
-                    str(cpp),'-o',str(exe)],check=True)
+                    '-I', str(ROOT / 'devEcmcSup' / 'com'), str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print('Auxiliary ports: single ECMC init, independent/growing tables, name collision, inherited gates, sampling and callback forwarding passed.')
