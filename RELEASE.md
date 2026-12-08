@@ -1,6 +1,6 @@
 Release Notes
 ===
-# 11.2.3_RC1
+# 11.2.3
 
 Changes since 11.2.1.
 
@@ -15,7 +15,8 @@ Changes since 11.2.1.
 * ECMCCFG passes the selected mode to ECMC through `ECMC_ASYN_STAGGER`. When starting ECMC without ECMCCFG, set that variable before `iocInit` to select the mode. ECMC falls back to the experimental staggering switches when the unified setting is unset, and to `balanced` when all staggering settings are unset.
 * Balanced mode assigns phases using scalar workload and sampling periods. It anchors phases to the common cycle counter and preserves them across forced refreshes. Parameters on the same axis with the same sampling period share a publication phase. Configured sampling intervals, cycle-rate publication and cyclic asyn callback dispatch are preserved.
 * Add optional startup-only explicit asyn publication groups for axes and EtherCAT slaves. Objects assigned the same non-negative group ID share a publication phase for each common sampling period; different periods retain their own cadence. Group `-1` (default) preserves independent object balancing. Sparse group IDs are supported; no runtime group reconfiguration or additional cyclic scheduling work is required. Matching ECMCCFG supplies `ASYN_GROUP` configuration.
-* Include configured `asyn_group` metadata in `ecmcReport` and `ecmcGrepParam` parameter output. Add the non-RT ASCII query `GetAsynGroup(axN)` / `GetAsynGroup(ecM.sN)` for clients and diagnostic readbacks; reject malformed object paths.
+* Report the applied startup mode as `asyn_stagger_applied` in `ecmcReport(0)`. Matching ECMCCFG validates the configured mode during finalization and exposes it separately through the static `MCU-AsynMode` PV.
+* Show the configured `asyn_group` and assigned `asyn_phase_offset_cycles` for axis and slave parameters in `ecmcReport(1)` and `ecmcGrepParam`. An offset of `null` means no offset is recorded. Add the non-RT ASCII query `GetAsynGroup(axN)` / `GetAsynGroup(ecM.sN)` for clients and diagnostic readbacks; reject malformed object paths.
 
 ## Diagnostics
 
