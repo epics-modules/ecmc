@@ -30,7 +30,7 @@
 #include <memory>
 
 #include "asynPortDriver.h"
-#include "epicsEnv.h"
+#include "envDefs.h"
 #include "ecmcDefinitions.h"
 #include "ecmcGlobalsExtern.h"
 #include "ecmcMotion.h"

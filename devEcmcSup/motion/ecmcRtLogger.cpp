@@ -144,9 +144,10 @@ void formatLogBufferTimestamp(char *buffer, size_t bufferSize) {
     return;
   }
 
-  char seconds[ECMC_LOG_BUFFER_TIME_SIZE];
+  char seconds[20] = {};
   epicsTimeToStrftime(seconds, sizeof(seconds), "%Y-%m-%d %H:%M:%S", &now);
-  snprintf(buffer, bufferSize, "%s.%03u", seconds, now.nsec / 1000000);
+  snprintf(buffer, bufferSize, "%.19s.%03u", seconds,
+           static_cast<unsigned>((now.nsec / 1000000u) % 1000u));
 }
 
 int logBufferWriteEntry(ecmcLogBuffer &buffer,
