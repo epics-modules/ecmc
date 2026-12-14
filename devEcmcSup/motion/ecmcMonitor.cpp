@@ -485,6 +485,20 @@ int ecmcMonitor::validate() {
     }
   }
 
+  // Compare configured sources, never the instantaneous input levels.
+  if (!limitSwitchBwdPLCOverride_ && !limitSwitchFwdPLCOverride_) {
+    int lowBit = -1, highBit = -1;
+    auto low = getDataAtIndex(ECMC_MON_ENTRY_INDEX_LOWLIM, &lowBit);
+    auto high = getDataAtIndex(ECMC_MON_ENTRY_INDEX_HIGHLIM, &highBit);
+    if (low && high && low->identity && low->identity == high->identity &&
+        lowBit == highBit && !low->simulatedConstant) {
+      ECMC_RT_LOG_AXIS_MON_WARNING(data_->status_.axisId,
+        "Axis %d: forward and backward hard limits share the same input "
+        "(source %d, bit %d). Check limit wiring and mapping.\n",
+        data_->status_.axisId, low->sourceId, lowBit);
+    }
+  }
+
   if(!homeSwitchPLCOverride_ && enableHomeSensor_) {
     errorCode = validateDataBit(ECMC_MON_ENTRY_INDEX_HOMESENSOR);
   

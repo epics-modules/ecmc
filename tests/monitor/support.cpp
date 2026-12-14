@@ -19,7 +19,8 @@ void ecmcRtLoggerLogErrorSource(int, int, const char *format, ...) {
   va_end(args);
   monitorErrorMessages.emplace_back(message);
 }
-void ecmcRtLoggerLogWarningSource(int, int, const char *, ...) {}
+int monitorWarnings = 0;
+void ecmcRtLoggerLogWarningSource(int, int, const char *, ...) { ++monitorWarnings; }
 void ecmcRtLoggerLogDebugSource(int, int, const char *, ...) {}
 
 #include "ecmcDefinitions.h"

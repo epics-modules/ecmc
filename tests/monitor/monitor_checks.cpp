@@ -443,9 +443,35 @@ static void encoderWraparound() {
   }
 }
 
+extern int monitorWarnings;
+static void sharedLimitInputs() {
+  context = "duplicate hard limit warning";
+  Bench b;
+  uint32_t value = 3;
+  int healthy = 1;
+  ecmcDataItem item("limitWord");
+  item.setEcmcDataPointer(reinterpret_cast<uint8_t *>(&value), sizeof(value));
+  item.setEcmcDataType(ECMC_EC_U32);
+  item.setAllowWriteToEcmc(false);
+  ecmcDataAccess access;
+  CHECK(ecmcDataAccess::bind(item, &healthy, 0, &access));
+  b.monitor->setLimitSwitchBwdPLCOverride(false);
+  b.monitor->setLimitSwitchFwdPLCOverride(false);
+  for (int mode = 0; mode < 5; ++mode) {
+    access.simulatedConstant = mode == 2;
+    b.monitor->setLimitSwitchFwdPLCOverride(mode >= 3);
+    b.monitor->setLimitSwitchBwdPLCOverride(mode == 4);
+    CHECK(b.monitor->setDataAtIndex(access, ECMC_MON_ENTRY_INDEX_LOWLIM, 0) == 0);
+    CHECK(b.monitor->setDataAtIndex(access, ECMC_MON_ENTRY_INDEX_HIGHLIM, mode == 1 ? 1 : 0) == 0);
+    const int before = monitorWarnings;
+    CHECK(b.monitor->validate() == 0);
+    CHECK(monitorWarnings == before + (mode == 0));
+  }
+}
+
 int main() {
   try {
-    followingError(); followingErrorTripDiagnostics(); maximumVelocity(); targetDetection(); noisyTargetDetection(); directionalLimits(); bouncingLimits(); commonDataInputs(); encoderWraparound();
+    sharedLimitInputs(); followingError(); followingErrorTripDiagnostics(); maximumVelocity(); targetDetection(); noisyTargetDetection(); directionalLimits(); bouncingLimits(); commonDataInputs(); encoderWraparound();
     std::cout << "Monitor: " << scenarios << " scenarios, " << samples << " production samples passed.\n";
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n'; return 1;

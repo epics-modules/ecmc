@@ -33,6 +33,7 @@ struct ecmcDataAccess {
   bool positiveBoolean = false;
   bool exactUnsigned = false;
   bool finiteRequired = false;
+  bool simulatedConstant = false; // Built-in ONE/ZERO entries can intentionally serve both limits.
   int (*publish)(void *) = nullptr; // Existing write publication, never transport.
   void *publishContext = nullptr;
 

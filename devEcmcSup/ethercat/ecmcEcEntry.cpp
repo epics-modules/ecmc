@@ -1076,6 +1076,7 @@ void ecmcEcEntry::describeDirectDataAccess(ecmcDataAccess &access) {
   access.type = dataType_;
   access.bits = bitLength_;
   access.sourceId = slaveId_;
+  access.simulatedConstant = sim_ && (idString_ == "ONE" || idString_ == "ZERO");
   access.validation = ecmcDataAccess::DIRECT_STATUS;
   access.customValidity = nullptr;
   access.validityContext = nullptr;
