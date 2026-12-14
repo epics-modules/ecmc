@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <atomic>
 #include <vector>
 #include <map>
 #include <string>
@@ -30,7 +32,12 @@ class ecmcAsynDataItem {
   void addSupportedAsynType(asynParamType) {}
   bool linkedToAsynClient() { return true; } // recording offline sink represents a legacy client
   bool hasDataUpdatedCallbacks() const { return false; }
-  void refreshParam(int) {}
+  std::atomic<uint64_t> published{0};
+  void refreshParam(int) {
+    uint64_t value = 0;
+    if (data) memcpy(&value, data, bytes < sizeof(value) ? bytes : sizeof(value));
+    published.store(value);
+  }
   // Controlled EPICS sampling contract: sampleCycles RT calls per publication.
   void refreshParamRT(int force) {
     ++rtCalls;
@@ -42,10 +49,18 @@ class ecmcAsynDataItem {
   }
   void refreshParam(int, uint8_t *, size_t) {}
   void refreshParamRT(int, uint8_t *, size_t) {}
+  using Handler = asynStatus (*)(void *, size_t, asynParamType, void *);
+  Handler handler = nullptr;
+  void *context = nullptr;
+  void setExeCmdFunctPtr(Handler fn, void *arg) { handler = fn; context = arg; }
   template<typename Callback> void setExeCmdFunctPtr(Callback, void *) {}
 };
 class ecmcAsynPortDriver {
  public:
+  std::recursive_mutex mutex;
+  asynStatus lock() { mutex.lock(); return asynSuccess; }
+  asynStatus unlock() { mutex.unlock(); return asynSuccess; }
+  bool getAllowRtThreadCom() { return true; }
   const char *portName = "SIM_TEST";
   int capacity = 100000;
   ecmcAsynPortDriver *createAuxiliaryPort(const char *name, int size) {

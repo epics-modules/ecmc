@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real simulation-record generator with controlled EPICS static-database calls.
 
-DOC: simulation-io.md. Tests record definitions and bound native buffers, not
+DOC: simulation-io.md. Tests record definitions and independent simulation buffers, not
 CA/PVA transport, EPICS record processing or real asyn conversion code.
 """
 from pathlib import Path
@@ -27,6 +27,8 @@ long dbReadDatabaseFP(DBBASE **, FILE *, const char *, const char *);
 }
 fixture = r'''
 #include <cassert>
+#include <chrono>
+#include <thread>
 #include <cstring>
 #include <set>
 #include <string>
@@ -84,6 +86,7 @@ int main() {
   assert(driver.addEntry(14,2,123,2,3,0,0,0,ECMC_EC_U16,"driveStatus01",true) == 0);
   assert(driver.addEntry(14,2,123,1,2,0,0,0,ECMC_EC_U16,"driveControl01",true) == 0);
   assert(driver.addEntry(14,2,123,2,3,0,0,0,ECMC_EC_S32,"positionActual01",true) == 0);
+  assert(driver.addEntry(14,2,123,2,3,0,0,0,ECMC_EC_F32,"float32",true) == 0);
   assert(driver.addEntry(14,2,123,2,3,0,0,0,ECMC_EC_F64,"analogInput01",true) == 0);
   assert(driver.addEntry(14,2,123,2,3,0,0,0,ECMC_EC_U64,"timestamp01",true) == 0);
   assert(driver.addEntry(14,2,123,2,3,0,0,0,ECMC_EC_U32,"disabled",false) == 0);
@@ -109,7 +112,7 @@ int main() {
   assert(simulationPort && simulationPort != &port);
   assert(port.parameterCount() == originalCount);
   assert(!port.find("sim.ec0.s14.driveStatus01"));
-  assert(records.size() == 10); // Input injection/readback pairs and output Set/readback pair.
+  assert(records.size() == 12); // Input injection/readback pairs and output Set/readback pair.
   assert(records.count("TEST:SIM:ec0:s14:driveStatus01"));
   assert(records.count("TEST:SIM:ec0:s14:driveStatus01-RB"));
   assert(records.count("TEST:SIM:ec0:s14:driveControl01"));
@@ -131,44 +134,107 @@ int main() {
   auto *control = simulationPort->find("sim.ec0.s14.driveControl01");
   auto *position = simulationPort->find("sim.ec0.s14.positionActual01");
   assert(status && status->writable && control && control->writable);
-  assert(control->data == port.find("ec0.s14.driveControl01")->data);
-  assert(position->data == port.find("ec0.s14.positionActual01")->data);
+  assert(control->data != port.find("ec0.s14.driveControl01")->data);
+  assert(position->data != port.find("ec0.s14.positionActual01")->data);
   ecmcDataLink encoder, drive;
   assert(encoder.setDataAtIndex(driver.findEntry(14,"positionActual01")->access,0,-1) == 0);
   assert(drive.setDataAtIndex(driver.findEntry(14,"driveControl01")->access,0,0) == 0);
   assert(driver.validate() == 0);
-  int32_t raw = -123;
-  memcpy(position->data,&raw,sizeof(raw)); // Stand-in for the asyn write boundary.
+  auto write = [&](ecmcAsynDataItem *item, auto value, asynParamType type) {
+    assert(simulationPort->lock()==asynSuccess);
+    assert(item->handler && item->handler(&value, sizeof(value), type, item->context)==asynSuccess);
+    simulationPort->unlock();
+  };
+  auto expect = [](ecmcAsynDataItem *item, uint64_t value) {
+    for (int i=0; i<200 && item->published.load()!=value; ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    assert(item->published.load()==value);
+    assert(item->rtCalls==0);
+  };
+  auto *f32 = simulationPort->find("sim.ec0.s14.float32");
+  const double testFloat = 1.23456789;
+  write(f32, testFloat, asynParamFloat64);
   driver.readInputs({},{});
+  float rounded = float(testFloat);
+  assert(driver.findEntry(14,"float32")->access->load<float>() == rounded);
+  double expected = rounded;
+  uint64_t expectedBits = 0;
+  memcpy(&expectedBits, &expected, sizeof(expected));
+  expect(f32, expectedBits);
+  write(position, int32_t(10), asynParamInt32);
+  write(position, int32_t(-123), asynParamInt32);
   double actual = 0;
+  assert(encoder.readDataValueDouble(0,&actual) == 0 && actual == 0);
+  driver.readInputs({},{});
   assert(encoder.readDataValueDouble(0,&actual) == 0 && actual == -123);
+  expect(position, uint32_t(-123));
   assert(drive.writeDataValue(0,1) == 0);
   driver.writeOutputs({});
-  assert(control->lastRTValue == 1); // Same storage; no copied model image.
-  uint64_t manual = 0;
-  memcpy(control->data,&manual,sizeof(manual)); // Manual -Set write, same bound buffer.
+  expect(control, 1);
+
+  // Block the auxiliary publisher across the final brake edge. Production
+  // RT scans must finish without acquiring that port or calling its asyn API.
+  simulationPort->lock();
+  std::thread cyclic([&] {
+    assert(drive.writeDataValue(0,0)==0);
+    for (int i=0; i<500; ++i) {
+      driver.readInputs({},{});
+      driver.writeOutputs({});
+    }
+  });
+  cyclic.join();
+  assert(control->published.load()==1);
+  simulationPort->unlock();
+  expect(control, 0); // No more scans or changes needed.
+  write(control, uint32_t(1), asynParamUInt32Digital);
+  driver.readInputs({},{});
   driver.writeOutputs({});
-  assert(control->lastRTValue == 0);
-  assert(drive.writeDataValue(0,1) == 0); // Cyclic owner may overwrite the manual value.
+  expect(control, 1);
+  assert(drive.writeDataValue(0,0)==0);
+  driver.readInputs({},{});
   driver.writeOutputs({});
-  assert(control->lastRTValue == 1);
+  expect(control, 0); // A manual write is not a persistent force.
   auto *stamp = simulationPort->find("sim.ec0.s14.timestamp01");
   uint64_t wide = UINT64_MAX;
-  memcpy(stamp->data,&wide,sizeof(wide));
+  write(stamp, wide, asynParamInt64);
+  driver.readInputs({},{});
   uint64_t exact = 0;
   assert(driver.findEntry(14,"timestamp01")->access->readValue(&exact) == 0 && exact == wide);
+  expect(stamp, wide);
+  // Race producer updates with scans. Never observe a torn 64-bit word,
+  // and consume the last write even after the client becomes idle.
+  constexpr uint64_t low = 0x00000000ffffffffULL, high = ~low;
+  std::atomic<bool> done{false};
+  std::thread producer([&] {
+    for (unsigned i=0; i<10000; ++i) write(stamp, i%2 ? high : low, asynParamInt64);
+    done.store(true);
+  });
+  do {
+    driver.readInputs({},{});
+    assert(driver.findEntry(14,"timestamp01")->access->readValue(&exact)==0);
+    assert(exact==low || exact==high || exact==wide);
+  } while (!done.load());
+  producer.join();
+  driver.readInputs({},{});
+  assert(driver.findEntry(14,"timestamp01")->access->readValue(&exact)==0 && exact==high);
+  expect(stamp, high);
   port.capacity += 1; // Existing legacy entry registration remains on the main port.
   assert(driver.addEntry(14,2,123,2,3,0,0,0,ECMC_EC_U8,"later",true) == 0);
   failLoad = true;
   assert(loadSimulationRecords(prefix) == ERROR_MAIN_SIM_RECORDS_LOAD_FAILED);
   failLoad = false;
   assert(loadSimulationRecords(prefix) == 0 && records.count("TEST:SIM:ec0:s14:later"));
+  assert(driver.validate()==0); // Rebuild and restart without a second publisher.
+  assert(drive.writeDataValue(0,1)==0);
+  driver.writeOutputs({});
+  expect(control, 1);
   iocRunning = true;
   assert(loadSimulationRecords(prefix) == ERROR_MAIN_APP_MODE_ALREADY_RUNTIME);
   iocRunning = false; appModeCmd = ECMC_MODE_RUNTIME;
   assert(loadSimulationRecords(prefix) == ERROR_MAIN_APP_MODE_ALREADY_RUNTIME);
   drivers.clear();
   assert(!position->data && !control->data && !status->data);
+  assert(control->handler(&wide, sizeof(wide), asynParamUInt32Digital, control->context)==asynError);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='ecmc-simulation-records-') as directory:
@@ -182,7 +248,7 @@ with tempfile.TemporaryDirectory(prefix='ecmc-simulation-records-') as directory
                SUP/'com/ecmcDataAccess.cpp', SUP/'com/ecmcDataItem.cpp', SUP/'com/ecmcDataLink.cpp',
                SUP/'main/ecmcError.cpp', ROOT/'tests/monitor/support.cpp']
     subprocess.run([os.environ.get('CXX','c++'), '-std=c++17','-O2','-Wall','-Wextra',
-        '-DECMC_ASYN_ASYNPARAMINT64', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+        '-pthread', '-DECMC_ASYN_ASYNPARAMINT64', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
         *['-I'+str(path) for path in includes], *map(str,sources), '-o',str(exe)],check=True)
-    subprocess.run([str(exe)],check=True)
-print('Simulation records: types, names, shared buffers, permissions, preflight, lifecycle and output publication passed.')
+    subprocess.run([str(exe)],check=True, timeout=15)
+print('Simulation records: types, names, isolated buffers, permissions, preflight, lifecycle and output publication passed.')

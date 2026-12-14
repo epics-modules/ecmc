@@ -16,6 +16,7 @@
 
 #include <epicsEvent.h>
 #include <epicsTime.h>
+#include <atomic>
 #include <map>
 #include <string>
 #include <memory>
@@ -196,7 +197,7 @@ private:
                                        ecmcAsynDataItem *param);
   bool              paramNameOrAliasMatches(ecmcAsynDataItem *param,
                                             const char       *pattern);
-  bool allowRtThreadCom_;
+  std::atomic<bool> allowRtThreadCom_{false};
   ecmcAsynDataItem **pEcmcParamAvailArray_;
   ecmcAsynDataItem **pEcmcParamInUseArray_;
   int ecmcParamAvailCount_;

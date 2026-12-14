@@ -3,7 +3,7 @@
 `ecmcSimulationDriver` provides typed memory for the common data layer. It does
 not simulate drive behavior. A PLC, Python PV client or later C++ model supplies
 feedback separately. There is no automatic relationship between an output and
-an input, and no additional simulation thread.
+an input. Generated SIM records use a separate non-RT publisher.
 
 ## Backend selection and names
 
@@ -53,7 +53,7 @@ Simulation output resources may be connected with `Cfg.LinkDataToObject` using
 native conversion (`0`); an integer resource can also select a bit. Floating
 point bit selections are rejected.
 
-Realtime entries register asyn parameters with their existing names. Both input
+The main port registers realtime entries with their existing names. Both input
 and output storage retain the existing raw write capability. Cyclic input/output
 publication runs once per corresponding RT phase, with asyn applying the record's
 requested sampling divider. Diagnostic publication also advances once per cycle;
@@ -105,13 +105,22 @@ through double occurs. Exact unsigned decimal injection also remains available
 with `Cfg.SimSetValue`. Builds without asyn Int64 support reject 64-bit record
 creation instead of losing precision.
 
-The generated records use private native asyn views (`sim.ecN.sM.field`) sharing
-the original descriptor's buffer. These views have independent asyn metadata so
-legacy scaled/converted records cannot change the model interface's datatype.
-There is no second I/O image. Private simulation views permit input injection
-and manual output writes through their generated records. Output `-Set` writes
-are single writes to the same buffer, with no cyclic forcing or ownership change.
-Injection records do not process at initialization, preserving preloaded values.
+Generated records use private asyn parameters (`sim.ecN.sM.field`) with
+separate storage. Each SIM write queues a scalar for the next cyclic input
+phase. Multiple writes to one field between scans coalesce to the latest
+value. A completed put acknowledges queuing. Wait for the readback if you
+need confirmation that a value has reached the cyclic image. Manual output
+`-Set` writes apply once before control, so a cyclic owner can overwrite
+them in the same scan. Injection records do not process at initialization.
+
+The cyclic thread snapshots each input after applying writes and each output
+after control. Each field is independent. There is no atomic multi-field
+transaction. One non-RT publisher per simulated master with generated records
+samples the latest values every 10 ms and dispatches under the SIM port lock.
+Intermediate changes can be missed, especially when the publisher is delayed.
+After a delay it can publish the last value without another transition.
+The cyclic thread never waits for the SIM port lock or invokes its callbacks.
+The main port still publishes the standard ECMC records on its usual schedule.
 
 Only declared realtime scalar fields at nonnegative device positions are included;
 built-in ZERO/ONE and aliases do not create duplicate records. Generated names use
@@ -128,19 +137,17 @@ if later loads add entries. These views do not consume slots in the main port's
 `MAX_PARAM_COUNT` table. Normal `ecN.sM.field`, axis and PLC parameters remain
 on the main ECMC port and still require their usual capacity.
 
-PV names, record types and raw `sim.ecN.sM.field` parameter names are unchanged;
-only the generated records' asyn port changes. Clients with handwritten asyn
-links to private simulation parameters must use the new port name. There is no
-second I/O image or second RT thread. The auxiliary port follows the main port's
-RT communication/EPICS state gates and receives its scalar callbacks from the
-same publication path; allocation/resizing occurs only during configuration.
+PV names, record types and raw `sim.ecN.sM.field` parameter names are unchanged. Clients with handwritten asyn
+links to private simulation parameters must use the new port name. The auxiliary
+port follows the main communication gate but does not participate in its
+callback scheduling or balancing. Hardware-only IOCs create no SIM publisher.
 No new startup command or ecmccfg template change is required. Install the rebuilt
 ECMC library and restart the IOC to regenerate the links. `asynReport` on the
 auxiliary port shows its separate parameter table.
 
 The loader uses the standard [EPICS static database API](https://docs.epics-controls.org/projects/base/en/b7.0.10/dbStaticLib_h.html)
-from configuration code. It allocates records before RT, without device models
-or another worker thread.
+from configuration code. It allocates records before RT. Driver validation starts the publisher
+only when the simulated master has generated records.
 
 Entry aliases created by `Cfg.EcAddEntryAlias` or `Cfg.EcAddEntryAliasByPath`
 resolve through the same data descriptor. For published entries they are also
@@ -250,8 +257,9 @@ measured on the target system.
 
 `test_simulation_records.py` compiles the real generator and driver with controlled
 EPICS static-database calls. It verifies native record types, names, startup
-write behavior, raw buffer identity, read/write permissions, collision checks,
-64-bit storage and cleanup. It does not run IOC record processing or network
+write behavior, separate buffers, read/write permissions, collision checks,
+concurrent 64-bit writes, float conversion and cleanup. It also stalls the SIM
+port while the cyclic thread changes an output and checks the final readback. It does not run IOC record processing or network
 clients. The generated records still need an IOC integration check.
 
 ## External Python models and discovery

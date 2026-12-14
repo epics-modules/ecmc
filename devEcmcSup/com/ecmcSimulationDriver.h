@@ -3,6 +3,8 @@
 
 #include "ecmcIoDriver.h"
 #include "ecmcDataAccess.h"
+#include <atomic>
+#include <thread>
 #include <map>
 #include <memory>
 #include <string>
@@ -26,6 +28,16 @@ public:
     bool realtime = true;
     std::shared_ptr<ecmcDataAccess> access;
     ecmcAsynDataItem *simulationParameter = nullptr;
+    // The SIM port exclusively owns shadow. The cyclic thread exclusively
+    // applies queued SIM writes to the live image and snapshots it back.
+    uint64_t shadow = 0;
+    std::atomic<uint64_t> request{0}, snapshot{0};
+    std::atomic<uint64_t> sequence{0}, applied{0};
+    uint64_t consumed = 0; // Cyclic thread only.
+    size_t width = 0;
+    bool float32 = false;
+    void applyRequest();
+    void capture();
     std::string recordsPrefix;
     ecmcAsynDataItem *parameter = nullptr; // Registered/owned by asyn.
   };
@@ -89,6 +101,11 @@ private:
   static int parseValue(ecmcEcDataType type, const char *text, uint64_t *result);
   int registerDiagnostic(const std::string &name, uint32_t *value);
   void updateStatusWords();
+  void publishSimulation();
+  void stopPublisher();
+  std::atomic<bool> stopping_{false};
+  std::thread publisher_;
+  std::vector<Entry *> publishedEntries_;
   std::vector<int> deviceOrder_;
   int configurationError_ = 0;
   ecmcAsynDataItem *healthParameter_ = nullptr;

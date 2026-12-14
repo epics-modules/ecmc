@@ -41,7 +41,8 @@ implementation-specific concepts.
 | Health and timing | Expose validity and timing quality, including failures | Physical communication/DC state or explicit simulated status/time |
 
 Select the implementation before runtime. Both phases execute synchronously on
-the existing single cyclic RT thread; the simulator adds no worker thread.
+the existing single cyclic RT thread. Each simulated master with generated
+SIM records uses a non-RT publisher for its private asyn port.
 Preserve the current ordering of checks, publication and control producers
 during migration. The table describes responsibilities, not new call placement.
 EtherCAT-specific setup and mailbox services remain separate from the cyclic

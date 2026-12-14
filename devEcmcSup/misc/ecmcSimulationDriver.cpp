@@ -2,6 +2,11 @@
 #include "ecmcAsynPortDriver.h"
 #include "ecmcErrorsList.h"
 #include "ecmcDataErrors.h"
+#include <chrono>
+#ifdef __linux__
+#include <pthread.h>
+#endif
+#include <system_error>
 #include <cerrno>
 #include <cctype>
 #include <cmath>
@@ -149,6 +154,97 @@ int ecmcSimulationDriver::registerDiagnostic(const std::string &name, uint32_t *
   return 0;
 }
 
+static_assert(std::atomic<uint64_t>::is_always_lock_free,
+              "simulation scalar exchange requires lock-free 64-bit atomics");
+
+namespace {
+// asynFloat64 clients use doubles. Convert F32 at the SIM boundary so
+// writeFloat64 cannot bypass the queued write via its direct F32 store.
+uint64_t asynWord(const ecmcSimulationDriver::Entry &entry, uint64_t word) {
+  if (!entry.float32) return word;
+  float value;
+  std::memcpy(&value, &word, sizeof(value));
+  const double converted = value;
+  std::memcpy(&word, &converted, sizeof(converted));
+  return word;
+}
+
+// Serialized by the auxiliary asyn port. Multiple writes before a scan
+// coalesce to the most recent value, including identical repeated writes.
+asynStatus queueSimulationWrite(void *data, size_t bytes, asynParamType, void *object) {
+  if (!object) return asynError;
+  auto &entry = *static_cast<ecmcSimulationDriver::Entry *>(object);
+  if (!data || bytes < entry.width || bytes > sizeof(entry.shadow)) return asynError;
+  uint64_t word = 0;
+  if (entry.float32) {
+    if (bytes != sizeof(double)) return asynError;
+    double value;
+    std::memcpy(&value, data, sizeof(value));
+    const float converted = static_cast<float>(value);
+    std::memcpy(&word, &converted, sizeof(converted));
+  } else {
+    std::memcpy(&word, data, entry.width);
+  }
+  entry.shadow = asynWord(entry, word);
+  const auto seq = entry.sequence.load(std::memory_order_relaxed);
+  entry.sequence.store(seq + 1, std::memory_order_relaxed);
+  entry.request.store(word, std::memory_order_release);
+  entry.sequence.store(seq + 2, std::memory_order_release);
+  return asynSuccess;
+}
+}
+
+void ecmcSimulationDriver::Entry::applyRequest() {
+  const auto seq = sequence.load(std::memory_order_acquire);
+  if ((seq & 1) || seq == consumed) return;
+  const uint64_t word = request.load(std::memory_order_acquire);
+  // Never spin in RT. An overlapping write is sampled on the next scan.
+  if (seq != sequence.load(std::memory_order_relaxed)) return;
+  std::memcpy(access->data, &word, width);
+  consumed = seq;
+}
+
+void ecmcSimulationDriver::Entry::capture() {
+  uint64_t word = 0;
+  std::memcpy(&word, access->data, width);
+  snapshot.store(word, std::memory_order_release);
+  // Acknowledge only after control has had a chance to overwrite a
+  // manual output and the resulting readback has been captured.
+  if (applied.load(std::memory_order_relaxed) != consumed)
+    applied.store(consumed, std::memory_order_release);
+}
+
+void ecmcSimulationDriver::stopPublisher() {
+  stopping_.store(true);
+  if (publisher_.joinable()) publisher_.join();
+}
+
+void ecmcSimulationDriver::publishSimulation() {
+  using namespace std::chrono;
+#ifdef __linux__
+  // Configuration can run on a priority-scheduled IOC thread.
+  sched_param normal{};
+  pthread_setschedparam(pthread_self(), SCHED_OTHER, &normal);
+  pthread_setname_np(pthread_self(), "ecmcSimPublish");
+#endif
+  // Generated SIM records request 10 ms sampling. The plant and this
+  // publisher share only the auxiliary lock. RT never acquires it.
+  while (!stopping_.load()) {
+    const auto next = steady_clock::now() + milliseconds(10);
+    if (simulationPort_->getAllowRtThreadCom() && simulationPort_->lock() == asynSuccess) {
+      for (auto *entry : publishedEntries_) {
+        if (entry->applied.load(std::memory_order_acquire) !=
+            entry->sequence.load(std::memory_order_relaxed)) continue;
+        entry->shadow = asynWord(*entry, entry->snapshot.load(std::memory_order_acquire));
+        entry->simulationParameter->refreshParam(1);
+      }
+      simulationPort_->callParamCallbacks(0, 0);
+      simulationPort_->unlock();
+    }
+    std::this_thread::sleep_until(next);
+  }
+}
+
 ecmcSimulationDriver::Entry::~Entry() {
   if (access) { access->data = nullptr; access->publish = nullptr; }
   if (parameter) parameter->setEcmcDataPointer(nullptr, 0);
@@ -156,6 +252,19 @@ ecmcSimulationDriver::Entry::~Entry() {
 }
 
 ecmcSimulationDriver::~ecmcSimulationDriver() {
+  stopPublisher();
+  // Detach callbacks before freeing their Entry contexts. Clients can
+  // still hold asyn links during IOC teardown.
+  if (simulationPort_ && simulationPort_->lock() == asynSuccess) {
+    for (auto &device : devices_) for (auto &item : device.second.entries) {
+      auto &parameter = item.second->simulationParameter;
+      if (!parameter) continue;
+      parameter->setExeCmdFunctPtr(queueSimulationWrite, nullptr);
+      parameter->setEcmcDataPointer(nullptr, 0);
+      parameter = nullptr;
+    }
+    simulationPort_->unlock();
+  }
   *healthy_ = 0;
   if (healthParameter_) healthParameter_->setEcmcDataPointer(nullptr, 0);
   for (auto *parameter : diagnosticParameters_) parameter->setEcmcDataPointer(nullptr, 0);
@@ -463,6 +572,8 @@ int ecmcSimulationDriver::prepareSimulationParameter(int position, const char *n
   auto *entry = findEntry(position, name);
   if (!entry || !port_) return ERROR_MAIN_EC_ENTRY_NULL;
   if (entry->simulationParameter) return 0;
+  stopPublisher();
+  active_ = false;
   const auto type = entry->access->type;
   asynParamType asynType = asynParamUInt32Digital;
   if (type == ECMC_EC_F32 || type == ECMC_EC_F64) asynType = asynParamFloat64;
@@ -483,25 +594,35 @@ int ecmcSimulationDriver::prepareSimulationParameter(int position, const char *n
   simulationPort_ = port_->createAuxiliaryPort(portName.c_str(), static_cast<int>(2 * count + 2));
   if (!simulationPort_) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
   const std::string path = "sim.ec" + std::to_string(id_) + ".s" + std::to_string(position) + "." + name;
+  entry->width = (entry->access->getBits() + 7) / 8;
+  if (!entry->width || entry->width > sizeof(entry->shadow)) return ERROR_MAIN_IO_CONFIG_UNSUPPORTED;
+  entry->capture();
+  entry->float32 = type == ECMC_EC_F32;
+  entry->shadow = asynWord(*entry, entry->snapshot.load());
   auto *parameter = simulationPort_->addNewAvailParam(path.c_str(), asynType,
-    entry->access->data, entry->access->wordStorage ? sizeof(entry->value) :
-      (entry->access->getBits() + 7) / 8, type, 0);
+    reinterpret_cast<uint8_t *>(&entry->shadow), sizeof(entry->shadow), entry->float32 ? ECMC_EC_F64 : type, 0);
   if (!parameter) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
   entry->simulationParameter = parameter;
-  parameter->setEcmcDataSize((entry->access->getBits() + 7) / 8);
-  parameter->setEcmcBitCount(entry->access->getBits());
+  parameter->setExeCmdFunctPtr(queueSimulationWrite, entry);
+  parameter->setEcmcDataSize(entry->float32 ? sizeof(double) : entry->width);
+  parameter->setEcmcBitCount(entry->float32 ? 64 : entry->access->getBits());
   parameter->setAllowWriteToEcmc(true); // Private simulation view; outputs have manual -Set records.
   parameter->refreshParam(1);
-  active_ = false; // Rebuild the publication lists before the next RT entry.
   return 0;
 }
 
 int ecmcSimulationDriver::validate() {
   if (configurationError_) return configurationError_;
   if (active_) return 0;
+  stopPublisher();
+  publishedEntries_.clear();
   std::vector<Entry *> inputs, outputs;
   for (auto &device : devices_) for (auto &entry : device.second.entries) {
     if (!entry.second->realtime || (!entry.second->parameter && !entry.second->simulationParameter)) continue;
+    if (entry.second->simulationParameter) {
+      entry.second->capture();
+      publishedEntries_.push_back(entry.second.get());
+    }
     if (entry.second->direction == 2) inputs.push_back(entry.second.get());
     else outputs.push_back(entry.second.get());
   }
@@ -509,6 +630,14 @@ int ecmcSimulationDriver::validate() {
   cyclicOutputs_ = std::move(outputs);
   cyclicDevices_.clear();
   for (int position : deviceOrder_) cyclicDevices_.push_back(&devices_.at(position));
+  if (!publishedEntries_.empty()) {
+    stopping_.store(false);
+    try {
+      publisher_ = std::thread(&ecmcSimulationDriver::publishSimulation, this);
+    } catch (const std::system_error &) {
+      return ERROR_MAIN_EXCEPTION;
+    }
+  }
   active_ = true;
   updateStatusWords();
   return 0;
@@ -539,10 +668,11 @@ int ecmcSimulationDriver::updateIoStatus() {
 
 void ecmcSimulationDriver::readInputs(timespec time, timespec offset) {
   inputTime_ = time; offset_ = offset;
-  // Input storage is already updated by PV clients or a separately bound model.
+  // Apply manual output writes before control so the axis remains the owner.
+  for (auto *entry : publishedEntries_) entry->applyRequest();
   for (auto *entry : cyclicInputs_) {
     if (entry->parameter) entry->parameter->refreshParamRT(0);
-    if (entry->simulationParameter) entry->simulationParameter->refreshParamRT(0);
+    if (entry->simulationParameter) entry->capture();
   }
 }
 
@@ -550,6 +680,6 @@ void ecmcSimulationDriver::writeOutputs(timespec offset) {
   offset_ = offset;
   for (auto *entry : cyclicOutputs_) {
     if (entry->parameter) entry->parameter->refreshParamRT(0);
-    if (entry->simulationParameter) entry->simulationParameter->refreshParamRT(0);
+    if (entry->simulationParameter) entry->capture();
   }
 }

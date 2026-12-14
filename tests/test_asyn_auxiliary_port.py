@@ -2,7 +2,7 @@
 """Compile real auxiliary-port construction/lifecycle with controlled asyn calls.
 
 No IOC or real asyn threads: covers one ECMC initialization, independent tables,
-capacity growth, collision checks, gates, sampling and callback forwarding.
+capacity growth, collision checks, gates, sampling and callback isolation.
 """
 from pathlib import Path
 import os
@@ -146,12 +146,13 @@ int main() {
     assert(sim->getAllowRtThreadCom() && sim->getEpicsState()==5);
     auto *second=main.createAuxiliaryPort("ECMC_SIM1",12);
     assert(second->getAllowRtThreadCom() && second->getEpicsState()==5);
-    assert(initCalls==1 && main.calcFastestUpdateRate()==10);
+    assert(initCalls==1 && main.calcFastestUpdateRate()==100 && sim->calcFastestUpdateRate()==10);
     assert(main.callParamCallbacks(0,0)==asynSuccess);
-    assert(main.callbacks==1 && sim->callbacks==1 && second->callbacks==1);
+    assert(main.callbacks==1 && sim->callbacks==0 && second->callbacks==0);
     sim->result=asynError;
-    assert(main.callParamCallbacks(0,0)==asynError && second->callbacks==2);
-    main.refreshAllInUseParamsRT(); assert(item->refreshes==1);
+    assert(main.callParamCallbacks(0,0)==asynSuccess && second->callbacks==0);
+    assert(sim->callParamCallbacks(0,0)==asynError);
+    main.refreshAllInUseParamsRT(); assert(item->refreshes==0);
     main.setAllowRtThreadCom(false); main.setEpicsState(6);
     assert(!sim->getAllowRtThreadCom() && !second->getAllowRtThreadCom());
     assert(sim->getEpicsState()==6 && second->getEpicsState()==6);
@@ -165,4 +166,4 @@ with tempfile.TemporaryDirectory(prefix='ecmc-aux-port-') as directory:
     subprocess.run([os.environ.get('CXX','c++'), '-std=c++17','-O2','-Wall','-Wextra','-Werror',
                     '-I', str(ROOT / 'devEcmcSup' / 'com'), str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-print('Auxiliary ports: single ECMC init, independent/growing tables, name collision, inherited gates, sampling and callback forwarding passed.')
+print('Auxiliary ports: single ECMC init, independent/growing tables, name collision, inherited gates, sampling and callback isolation passed.')

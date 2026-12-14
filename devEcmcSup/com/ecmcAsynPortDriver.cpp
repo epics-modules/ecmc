@@ -324,12 +324,8 @@ ecmcAsynPortDriver *ecmcAsynPortDriver::createAuxiliaryPort(const char *name, in
 }
 
 asynStatus ecmcAsynPortDriver::callParamCallbacks(int list, int addr) {
-  asynStatus status = asynPortDriver::callParamCallbacks(list, addr);
-  for (const auto &port : auxiliaryPorts_) {
-    const asynStatus childStatus = port->callParamCallbacks(list, addr);
-    if (childStatus != asynSuccess) status = childStatus;
-  }
-  return status;
+  // Simulation ports dispatch on their own publisher, under their own lock.
+  return asynPortDriver::callParamCallbacks(list, addr);
 }
 
 void ecmcAsynPortDriver::reserveParamTable(int size) {
@@ -1433,10 +1429,6 @@ int32_t ecmcAsynPortDriver::calcFastestUpdateRate() {
       }
     }
   }
-  for (const auto &port : auxiliaryPorts_) {
-    const int32_t cycles = port->calcFastestUpdateRate();
-    if (cycles >= 0 && cycles < fastestParamUpdateCycles_) fastestParamUpdateCycles_ = cycles;
-  }
   return fastestParamUpdateCycles_;
 }
 
@@ -1610,7 +1602,6 @@ void ecmcAsynPortDriver::refreshAllInUseParamsRT() {
   const bool seed=setting ? ecmcAsynRefreshBalance::isIdBased(setting) :
     ((stagger && strcmp(stagger,"1")==0) ||
      (staggerAxes && strcmp(staggerAxes,"1")==0));
-  for (const auto &port : auxiliaryPorts_) port->refreshAllInUseParamsRT();
   const int paramCount = ecmcParamInUseCount_;
   for (int i = 0; i < paramCount; i++) {
     ecmcAsynDataItem * const param = pEcmcParamInUseArray_[i];
@@ -1665,7 +1656,7 @@ void ecmcAsynPortDriver::balanceScalarRefreshPhases() {
         members[{ecmcAsynRefreshBalance::groupKey(object,group),
                  static_cast<unsigned>(info->sampleTimeCycles)}].push_back(item);
       }
-      for (const auto& child:port->auxiliaryPorts_) collect(child.get());
+      // Auxiliary simulation records have their own wall-clock publisher.
     };
   collect(this);
   std::vector<ecmcAsynRefreshBalance::Group> groups;
