@@ -9,12 +9,19 @@ source = (Path(__file__).resolve().parents[1] / 'devEcmcSup/motion/ecmcAxisBase.
 start = source.index('int ecmcAxisBase::executeStartupReference()')
 end = source.index('// Ignore busy so that PVT', start)
 method = source[start:end]
+motor = (Path(__file__).resolve().parents[1] / 'devEcmcSup/motor/ecmcMotorRecordAxis.cpp').read_text()
+home = motor.index('asynStatus ecmcMotorRecordAxis::home(')
+mapping_start = motor.index('  if ((cmdData == ECMC_SEQ_HOME_SET_POS_2)', home)
+mapping_end = motor.index('\n  // Home position', mapping_start)
+mapping = motor[mapping_start:mapping_end]
+
 fixture = r'''
 #include <cassert>
 #include <cmath>
+#include <initializer_list>
 constexpr int ERROR_AXIS_STARTUP_COMMANDS_HELD = 1, ECMC_CMD_HOMING = 2,
   ECMC_CMD_MOVEABS = 3, ECMC_DATA_SOURCE_INTERNAL = 0,
-  ECMC_SEQ_HOME_USE_ENC_CFGS = 0, ECMC_SEQ_HOME_SET_POS = 15,
+  ECMC_SEQ_HOME_USE_ENC_CFGS = 0, ECMC_SEQ_HOME_SET_POS = 15,\n  ECMC_SEQ_HOME_SET_POS_2 = 25,
   ECMC_ASYN_AX_CONTROL_BIN_ID = 0;
 struct Encoder {
   bool ready = true, valid = true, configured = true;
@@ -60,8 +67,19 @@ struct ecmcAxisBase {
   int executeStartupReference();
 };
 '''
-checks = r'''
+checks = '\nint motorHomeSequence(int cmdData) {\n' + mapping + '\nreturn cmdData;\n}\n' + r'''
 int main() {
+  // Motor-record sequence 25 must enter the same position-only path as 15.
+  for (int sequence : {15, 25}) {
+    ecmcAxisBase a;
+    a.data_.control_.cmdData = motorHomeSequence(sequence);
+    assert(a.executeStartupReference() == 0);
+    assert(a.homed && a.actual == 4 && a.executed == 1);
+    assert(!a.enable && !a.enabled && !a.busy);
+    assert(!a.autoEnableRequest_ && !a.motionStartPending_);
+    assert(a.data_.control_.controlWord_.executeCmd == 0);
+  }
+  assert(motorHomeSequence(1) == 1);
   for (int scenario = 0; scenario < 19; ++scenario) {
     ecmcAxisBase a;
     switch (scenario) {
