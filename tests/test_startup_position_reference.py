@@ -21,7 +21,8 @@ fixture = r'''
 #include <initializer_list>
 constexpr int ERROR_AXIS_STARTUP_COMMANDS_HELD = 1, ECMC_CMD_HOMING = 2,
   ECMC_CMD_MOVEABS = 3, ECMC_DATA_SOURCE_INTERNAL = 0,
-  ECMC_SEQ_HOME_USE_ENC_CFGS = 0, ECMC_SEQ_HOME_SET_POS = 15,\n  ECMC_SEQ_HOME_SET_POS_2 = 25,
+  ECMC_SEQ_HOME_USE_ENC_CFGS = 0, ECMC_SEQ_HOME_SET_POS = 15,
+  ECMC_SEQ_HOME_SET_POS_2 = 25,
   ECMC_ASYN_AX_CONTROL_BIN_ID = 0;
 struct Encoder {
   bool ready = true, valid = true, configured = true;
