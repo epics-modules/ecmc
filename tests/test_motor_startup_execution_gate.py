@@ -115,6 +115,16 @@ struct ecmcAxisBase : ecmcError {
   bool autoEnableRequest_ = false, motionStartPending_ = false;
   bool *motionStartDisableRequest_ = nullptr;
   int motionRequests = 0, samples = 0;
+  int getTrajDataSourceType() { return 0; }
+  bool motionCommandDisabled(int) { return false; }
+  void ignoreMotionCommand(int) {}
+  void setTargetVel(double) {}
+  void setDec(double) {}
+  void setAcc(double) {}
+  int setCommand(int) { return 0; }
+  int setCmdData(int) { return 0; }
+  void setTargetPosAndCmd(double) {}
+
   struct { struct { bool enableAtStartup = true; struct { bool enableCmd = false; } controlWord_; } control_;
     struct {
       bool startupFinsished = false;
@@ -324,6 +334,25 @@ int main() {
   assert(startup.commandsReleased && !virtualAxis.getStartupCommandsHeld());
   assert(virtualAxis.getStartupBlockingAxis() == -1 && virtualAxis.getStartupBlockingGroup() == -1);
 
+  // Real PLC wrappers consume the rejected rising edge. Keeping execute
+  // high across release must not silently start a move.
+  withRecord.setStartupCommandsReleased(false);
+  const int before = withRecord.motionRequests;
+  assert(mc_move_abs(0,0,1,1,1,1)==0);
+  assert(mc_move_abs(0,1,1,1,1,1)==ERROR_AXIS_STARTUP_COMMANDS_HELD);
+  assert(mc_move_rel(0,1,1,1,1,1)==ERROR_AXIS_STARTUP_COMMANDS_HELD);
+  assert(mc_move_vel(0,1,1,1,1)==ERROR_AXIS_STARTUP_COMMANDS_HELD);
+  assert(withRecord.motionRequests==before);
+  withRecord.setStartupCommandsReleased(true);
+  assert(mc_move_abs(0,1,1,1,1,1)==0);
+  assert(mc_move_rel(0,1,1,1,1,1)==0);
+  assert(mc_move_vel(0,1,1,1,1)==0);
+  assert(withRecord.motionRequests==before);
+  assert(mc_move_abs(0,0,1,1,1,1)==0);
+  assert(mc_move_abs(0,1,1,1,1,1)==0);
+  assert(withRecord.motionRequests==before+1);
+  static_assert(ERROR_AXIS_STARTUP_COMMANDS_HELD == 0x14332);
+
   // Verify the operator-facing message and the stable hardware error ID.
   static_assert(ERROR_AXIS_STARTUP_COMMANDS_HELD != ERROR_AXIS_BUSY);
   assert(!strcmp(ecmcError::convertErrorIdToString(ERROR_AXIS_STARTUP_COMMANDS_HELD),
@@ -355,12 +384,20 @@ with tempfile.TemporaryDirectory() as directory:
     logic += r"""
 ecmcAxisBase *axes[] = {&withRecord, &withoutRecord};
 #define CHECK_PLC_AXIS_RETURN_IF_ERROR(index) if (index < 0 || index > 1) return -1
+#define CHECK_PLC_AXIS_COM_ALLOWED_RETURN_IF_ERROR(index) do {} while (0)
+constexpr int ECMC_DATA_SOURCE_INTERNAL=0, ECMC_CMD_MOVEABS=3, ECMC_CMD_MOVEREL=2, ECMC_CMD_MOVEVEL=1;
+double mc_errorCode=0;
+bool statLastAxesExecuteAbs_[2]={}, statLastAxesExecuteRel_[2]={}, statLastAxesExecuteVel_[2]={};
+
 """
     logic += method(error_decoder, 'const char * ecmcError::convertErrorIdToString(')
     logic += method(axis, 'int ecmcAxisBase::setErrorID(int errorID)')
     logic += method(axis, 'bool ecmcAxisBase::getHwReady()')
     logic += method(axis, 'const char *ecmcAxisBase::getHwNotReadyReason()')
     logic += method(plc_mc, 'inline double mc_get_startup_commands_held(')
+    for name in ('mc_move_abs', 'mc_move_rel', 'mc_move_vel'):
+        logic += method(plc_mc, 'inline double '+name+'(')
+
     logic += method(group, 'bool ecmcAxisGroup::getStartupReady() const')
     logic += method(group, 'int ecmcAxisGroup::getStartupBlockingAxis() const')
     logic += method(master_slave, 'bool ecmcMasterSlaveStateMachine::getStartupReady() const')
