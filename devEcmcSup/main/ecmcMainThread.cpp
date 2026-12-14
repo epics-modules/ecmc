@@ -622,7 +622,10 @@ void cyclic_task(void *usr) {
     for (auto *driver : additionalIo) {
       if (!driver->isActive()) continue;
       driver->readInputs(startTime, masterActivationTimeOffset);
-      driver->updateIoStatus();
+      const int driverStatus = driver->updateIoStatus();
+      // In masterless mode the simulation backends supply runtime bus health.
+      // Preserve physical EtherCAT health semantics in mixed configurations.
+      if (!hasRealMaster && !driverStatus) ecStat = 0;
       additionalIoReady &= driver->timingReady();
     }
 
