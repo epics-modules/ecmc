@@ -336,7 +336,9 @@ int main() {
 
   // Real PLC wrappers consume the rejected rising edge. Keeping execute
   // high across release must not silently start a move.
+  startupCommandsHeld = true;
   withRecord.setStartupCommandsReleased(false);
+  assert(withRecord.getStartupCommandsHeld());
   const int before = withRecord.motionRequests;
   assert(mc_move_abs(0,0,1,1,1,1)==0);
   assert(mc_move_abs(0,1,1,1,1,1)==ERROR_AXIS_STARTUP_COMMANDS_HELD);
@@ -344,6 +346,8 @@ int main() {
   assert(mc_move_vel(0,1,1,1,1)==ERROR_AXIS_STARTUP_COMMANDS_HELD);
   assert(withRecord.motionRequests==before);
   withRecord.setStartupCommandsReleased(true);
+  startupCommandsHeld = false;
+  assert(!withRecord.getStartupCommandsHeld());
   assert(mc_move_abs(0,1,1,1,1,1)==0);
   assert(mc_move_rel(0,1,1,1,1,1)==0);
   assert(mc_move_vel(0,1,1,1,1)==0);
