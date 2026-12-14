@@ -186,6 +186,26 @@ int main() {
   assert(control->published.load()==1);
   simulationPort->unlock();
   expect(control, 0); // No more scans or changes needed.
+
+  // Repeated final transitions with no subsequent RT scans: a publisher
+  // must not lose the last value while its port is unavailable.
+  for (unsigned round=0; round<12; ++round) {
+    simulationPort->lock();
+    std::thread burst([&] {
+      for (unsigned i=0; i<100; ++i) {
+        assert(drive.writeDataValue(0,i%2)==0);
+        driver.readInputs({},{});
+        driver.writeOutputs({});
+      }
+    });
+    burst.join();
+    simulationPort->unlock();
+    expect(control, 1);
+    assert(drive.writeDataValue(0,0)==0);
+    driver.writeOutputs({});
+    expect(control, 0);
+  }
+
   write(control, uint32_t(1), asynParamUInt32Digital);
   driver.readInputs({},{});
   driver.writeOutputs({});
