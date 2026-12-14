@@ -385,7 +385,6 @@ with tempfile.TemporaryDirectory() as directory:
 ecmcAxisBase *axes[] = {&withRecord, &withoutRecord};
 #define CHECK_PLC_AXIS_RETURN_IF_ERROR(index) if (index < 0 || index > 1) return -1
 #define CHECK_PLC_AXIS_COM_ALLOWED_RETURN_IF_ERROR(index) do {} while (0)
-constexpr int ECMC_DATA_SOURCE_INTERNAL=0, ECMC_CMD_MOVEABS=3, ECMC_CMD_MOVEREL=2, ECMC_CMD_MOVEVEL=1;
 double mc_errorCode=0;
 bool statLastAxesExecuteAbs_[2]={}, statLastAxesExecuteRel_[2]={}, statLastAxesExecuteVel_[2]={};
 
