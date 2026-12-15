@@ -2,7 +2,7 @@ name: Offline typical-system RT benchmark
 on:
   workflow_dispatch:
   push:
-    branches: [v11.2.3_RC1]
+    branches: [v11.2.4_RC1]
     paths:
       - tests/benchmark_typical_motion.py
       - .github/workflows/rt-benchmark.yml
