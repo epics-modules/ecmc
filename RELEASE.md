@@ -2,7 +2,11 @@ Release Notes
 ===
 # 11.2.4
 
-* Optional runtime classic plugin profiling by configured plugin ID. Average, maximum and count per thread timing window through `ecmcRTLog`; no plugin ABI change. Disabled by default, no clock reads when disabled. Special safety plugin is not included.
+Changes since 11.2.3 (release candidate).
+
+## Realtime diagnostics and profiling
+
+* Optional runtime classic plugin profiling by configured plugin ID. Average, maximum and count per thread timing window through `ecmcRTLog`; no plugin ABI change. Disabled by default, no clock reads when disabled. Classic plugin statistics exclude the dedicated safety plugin, which has its own optional profiling and RT logger capability advertisement.
 
 * Publish numeric axis warning IDs and data-storage capacity on `ecmcRTLog`; retain legacy synchronous subscribers. Data storage status/full, index and waveform retain their coordinated acquisition publication path.
 
@@ -11,6 +15,21 @@ Release Notes
 * Route built-in CppLogic read-only diagnostics through ecmcRTLog using fixed lock-free snapshots. Preserve existing application/control ports and plugin ABI; legacy raw diagnostic parameters are mirrored by the existing non-RT callback worker.
 
 * PLC profiling now publishes per-window averages, maxima and scan counts instead of lifetime cumulative statistics. Reuse the thread timing window setting; retain existing PV names and units. Reset and re-enable start fresh measurement sessions. No additional clock reads, sample buffers or RT locks.
+
+* Add the read-only IOC shell command `ecmcAsynReport` with a compact group/phase summary by default and filters for detailed parameter settings.
+* Capture online PLC scalar-value pages through a bounded generic snapshot mailbox near the end of the main RT cycle. Values remain available when the PLC is disabled or execution is gated; formatting and request admission remain outside RT.
+
+## Startup and drive robustness
+
+* Permit external-trajectory axes to complete motor-record startup despite their persistent trajectory Busy state, including enabled-drive feedback. Ordinary motion readiness checks remain in effect.
+* Expose `mc_get_startup_commands_held(axisId)` and improve diagnostics identifying encoder, encoder-power and drive readiness blockers. Position-only sequence-15 referencing is permitted during startup hold after native initialization; normal motion and enable requests remain held. Cover the motor-record sequence-25 mapping to position-only referencing and PLC command rejection during startup.
+* Prioritize DS402 faults during the enable handshake and inhibit enable progression when bus communication is lost. Add differential drive regressions against the previous DS402 implementation for normal control-word sequences, brake timing and feedback, plus fault isolation and explicit restart after bus loss.
+* Warn during configuration validation if hard-limit inputs share a signal, excluding constant inputs and PLC overrides.
+
+## Simulation
+
+* Move generated SIM record publication onto a dedicated per-master asyn port (`<ECMC_ASYN_PORT>_SIM<master-id>`) with a non-RT publisher and lock-free scalar exchange. The cyclic thread does not wait for SIM callbacks. Existing generated PV names and ordinary ECMC parameter names are retained; handwritten links to private SIM parameters must use the new port.
+* Preserve the latest simulated output across blocked publisher bursts and propagate simulated bus communication loss to masterless axis execution. See [simulation I/O](documentation/simulation-io.md) for limitations and compatibility details.
 
 ## Motion lifecycle
 
@@ -21,7 +40,14 @@ Release Notes
 
 * Cancel queued auto-enable motion on repeated disable commands, axis errors, blocked/startup-held states, and error reset. Disabling auto-enable (including by setting a non-positive timeout) cancels an ordinary auto-enable request rather than suspending it for replay; independent coordinated starts remain supported. Reject a disabled-axis internal motion request when auto-enable is switched off instead of accepting an unqueued request. Preserve homing set-position exceptions and the existing execution-attempt diagnostic semantics.
 * Abort all participating PVT axes in the RT controller if any enable, move-to-start or profile-start command fails; preserve the originating error and prevent successful enable feedback from overwriting failure. Use the existing abort/stop path, suppress triggers, and clear controller Busy when abort completes.
+* Cancel queued coordinated master/slave group starts on disable while preserving ready MASTER operation. Extend ownership, idle-disable and delayed-feedback regressions.
+* Preserve PLC Busy rejection for a halt followed by a new motion request in the same scan; test subsequent recovery and replacement motion against a reference trajectory.
 * Add hardware-free lifecycle regression tests for six axis cancellation/rejection scenarios and six PVT scenarios, including simulated delayed stop feedback and successful multi-axis completion.
+
+## Deployment and validation
+
+* Use matching ecmccfg records for migrated diagnostics and profiling. The classic plugin ABI is unchanged. The separate safety/DAQ plugin integration suites live in ecmccfg; software regression coverage does not establish hardware qualification.
+* The sampler service in this branch starts continuous block streaming; the finite capture core remains available internally, but finite capture is not selectable through the current asyn service. See [fast sampler](docs/fast-sampler.md).
 
 # 11.2.3
 
@@ -51,7 +77,7 @@ Changes since 11.2.1.
 
 ## Fast sampler
 
-* Extend the finite capture introduced in 11.2.1 with continuous block streaming on the dedicated `ecmcSampler` port, retaining existing source selection and finite capture support.
+* Introduce continuous block streaming on the dedicated `ecmcSampler` port, retaining the source selection and internal finite capture core. The current asyn service starts streaming rather than exposing a selectable finite capture mode.
 * Use preallocated single-producer block storage and validated source bindings; publish immutable blocks from a paced non-RT worker, with sequence, first-cycle, dropped-block, session and actual rate diagnostics. Start the publisher lazily and join it on IOC exit.
 * Allow configurable cycle divisor and publication rate (default 20 Hz). Add optional self-describing frames carrying block metadata with the samples without additional data waveform callbacks in frame mode.
 * Keep acquisition at the configured RT sampling point and waveform publication outside the cyclic thread. Exercise buffer ownership, overflow/reset, cadence, start/stop and runtime admission in regression tests.
