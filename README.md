@@ -1,6 +1,6 @@
 # ecmc
 
-[![Hardware-free tests (master)](https://github.com/anderssandstrom/ecmc/actions/workflows/hardware-free-tests.yml/badge.svg?branch=master)](https://github.com/anderssandstrom/ecmc/actions/workflows/hardware-free-tests.yml?query=branch%3Amaster)
+[![Hardware-free tests (v11.2.4_RC1)](https://github.com/anderssandstrom/ecmc/actions/workflows/hardware-free-tests.yml/badge.svg?branch=v11.2.4_RC1)](https://github.com/anderssandstrom/ecmc/actions/workflows/hardware-free-tests.yml?query=branch%3Av11.2.4_RC1)
 
 `ecmc` is an EPICS-based motion control and data acquisition module for EtherCAT systems.
 It combines axis control, realtime PLC logic, data acquisition, and runtime extensions in one IOC-oriented package.
@@ -36,13 +36,95 @@ This repository contains the core `ecmc` module, example IOC files, and the EPIC
 - Jerk-limited trajectory generation based on `ruckig`
 - Custom trajectories calculated in `ecmc` PLC logic
 - Buffered trajectories from data storage objects
+- Multi-axis position-velocity-time (PVT) profiles through the EPICS profile interface
+- External trajectory setpoints from PLC logic or other runtime producers
+- Coordinated axis motion and master/slave relationships
 
-### Realtime control and acquisition
+An optional, experimental [motion sequencer](devEcmcSup/sequence/MOTION_SEQUENCE.md)
+supports runtime-editable sequences of motion commands, conditions and triggers.
 
-- PLC objects running at configurable sample rates
-- Access to axis, PLC, and EtherCAT data from EPICS
-- High-rate acquisition support for suitable EtherCAT terminals
-- Integration of custom functions and constants through plugins
+### Realtime PLC and control
+
+- Expression-based PLC tasks running at configurable sample intervals
+- Up to 32 standalone PLCs, plus axis-specific PLCs
+- Access to motion, EtherCAT I/O, data storage, lookup tables and PLC variables
+- PLC motion commands for axis control and coordinated motion
+- Custom C/C++ logic modules and plugin functions
+- On-demand PLC source, variable metadata and paged scalar-value snapshots
+- Optional one-shot online writes to validated PLC scalar variables
+
+Online PLC write requests are disabled by default and require startup
+configuration (`Cfg.SetOnlinePlcWrites(1)`, or `PLC_WRITE=1` in matching
+ecmccfg). Existing configured PLC variable PVs are unaffected.
+See [PLC diagnostics](documentation/plc-metadata-diagnostics.md) and
+[the offline PLC test tool](tools/plc-test/README.md).
+
+### Realtime performance and diagnostics
+
+The cyclic EtherCAT and motion execution path is separated from selected
+diagnostic and waveform publication tasks. The `ecmcRTLog` asyn port
+publishes thread timing and other diagnostics outside the main cyclic thread.
+
+- Thread latency, period, execution and send timing statistics
+- Optional PLC, classic plugin and asyn publication profiling
+- EtherCAT slave/domain health and axis status diagnostics
+- Configurable staggering of periodic axis and slave scalar publication
+  (`off`, `id-based` or workload-aware `balanced`)
+- Startup-only asyn groups for objects requiring a shared publication phase
+  at the same sampling interval
+
+Staggering changes publication phases, not the EtherCAT cycle frequency or
+configured scalar sampling intervals. With matching ecmccfg, select
+`ASYN_STAGGER=balanced` to enable workload balancing and `ASYN_GROUP` to
+coordinate publication phases. Matching ecmccfg defaults staggering to off.
+Use `ecmcReport(0)` for the applied mode and `ecmcReport(1)` or
+`ecmcGrepParam` for parameter groups and phase offsets.
+
+Optional profiling should be enabled only as needed. Classic plugin profiling
+is separate from the dedicated safety plugin's diagnostics. See
+[release notes](RELEASE.md) for configuration details and compatibility notes,
+including the migration of selected diagnostic parameters to `ecmcRTLog`.
+
+### Data acquisition
+
+- High-rate acquisition with suitable EtherCAT terminals and the DAQ plugin
+- Realtime scalar acquisition from axis, PLC and physical EtherCAT sources
+- Finite captures and continuous block streaming on the independent
+  `ecmcSampler` asyn port
+- Up to 32 sampler channels with a configurable cycle divisor
+- Finite captures up to 65,536 samples per channel and 600 seconds
+- Continuous streaming with configurable publication rate, block sequence
+  and dropped-block diagnostics
+
+Sampling runs at a defined point in the realtime cycle, after the safety
+plugin; waveform publication and capture control run outside the cyclic
+thread. The sampler is distinct from terminal oversampling and does not
+increase the underlying source's update rate.
+See [sampler details](docs/fast-sampler.md) and [release notes](RELEASE.md).
+
+### Startup and motion lifecycle
+
+The startup gate coordinates bus readiness, IOC initialization, PLC startup
+and motor-record restoration. Ordinary PLCs, plugins and C++ logic can start
+after common startup stabilization independently of native-axis startup and
+axis faults. Motion remains subject to axis readiness and startup holds.
+
+Motion cancellation clears pending auto-enable starts; PVT profile failures
+are propagated and participating axes are stopped through the abort path.
+See [IOC startup gate](documentation/ioc-startup-gate.md),
+[motor-record startup restore](documentation/motor-record-startup-restore.md)
+and [release notes](RELEASE.md).
+
+### Simulation
+
+ECMC supports simulated EtherCAT I/O and virtual axes for testing IOC
+configuration and motion behavior without physical hardware. The companion
+Python simulation tools, mechanical plant and live IOC test configurations
+are maintained in ecmccfg.
+
+See [simulation I/O](documentation/simulation-io.md),
+[EtherCAT simulation boundary](documentation/ethercat-simulation-boundary.md)
+and [simulation tools](tools/simulation/README.md).
 
 ## Repository layout
 
@@ -52,6 +134,9 @@ This repository contains the core `ecmc` module, example IOC files, and the EPIC
 - `configure/`: EPICS build configuration
 - `documentation/`: Doxygen configuration and generated-documentation inputs
 - `tools/`: helper scripts and utilities
+- `docs/`: feature documentation
+- `tests/`: hardware-free regression tests and offline benchmarks
+- [`RELEASE.md`](RELEASE.md): release notes and compatibility information
 
 ## Requirements
 
@@ -105,12 +190,6 @@ make
 This builds the support library, example IOC application, and boot files through the standard EPICS build system.
 
 ## Quick start
-
-Hardware-free regression tests can be run with `python3 tests/run_tests.py`.
-See [tests/README.md](tests/README.md) for requirements and coverage.
-The badge above shows the GitHub Actions result for `master` in
-`anderssandstrom/ecmc`, covering the GCC and Clang jobs. Click it for individual
-test output. Live IOC simulation and hardware test results are separate.
 
 For a real system, start with `ecmccfg` examples rather than building a full configuration manually.
 
@@ -170,8 +249,11 @@ Current plugin examples:
 - PVA support from `ecmc-plc`: https://github.com/anderssandstrom/e3-ecmc_plugin_pva
 - Scope plugin for EtherCAT DC slaves: https://github.com/anderssandstrom/e3-ecmc_plugin_scope
 - DAQ plugin: https://github.com/paulscherrerinstitute/ecmc_plugin_daq
+- Safety-related motion functions: https://github.com/paulscherrerinstitute/ecmc_plugin_safety
 
-`ecmc` also now contains an additive `cpp_logic` C/C++ interface under
+Plugin availability and compatibility depend on the installed module versions.
+
+`ecmc` also contains an additive `cpp_logic` C/C++ interface under
 [devEcmcSup/logic/](devEcmcSup/logic/) that is separate from the original
 plugin ABI and intended for small cyclic logic modules.
 
@@ -241,7 +323,44 @@ declared through the `cpp_logic` `epics` export builder. Load the generic core
 substitutions and the generated custom substitutions on the same `cpp_logic`
 asyn port.
 
+## Regression tests and performance benchmarks
+
+Run the hardware-free regression suite from the repository root:
+
+```sh
+git submodule update --init -- exprtkSupport
+python3 tests/run_tests.py
+```
+
+The suite exercises motion lifecycle, homing, drive/encoder behavior, PLC
+execution, simulation, EtherCAT diagnostics, asyn publication, sampler
+transport and startup handling without a physical EtherCAT bus.
+GitHub Actions runs GCC and Clang with `--strict` (no skipped tests) and
+a pinned ESS motor source checkout for the motor-dependent checks.
+See [test requirements and coverage](tests/README.md).
+
+A comparative offline ten-axis motion benchmark is available:
+
+```sh
+python3 tests/benchmark_typical_motion.py --baseline <git-ref> --candidate HEAD
+```
+
+The benchmark compares selected execution paths; it does not measure
+end-to-end IOC realtime latency or provide a hardware qualification result.
+See the [RT benchmark workflow](.github/workflows/rt-benchmark.yml).
+
+Live IOC simulation and hardware integration tests are maintained in
+[ecmccfg](https://github.com/paulscherrerinstitute/ecmccfg), separately from
+hardware-free CI. See [integration test migration notes](tests/integration/README.md)
+for the current location of the slit test suite.
+
 ## Documentation and examples
+
+- [Release notes and compatibility changes](RELEASE.md)
+- [Hardware-free regression tests](tests/README.md)
+- [Fast sampler](docs/fast-sampler.md)
+- [C++ logic examples](devEcmcSup/logic/examples/README.md)
+- [IOC startup and diagnostics](documentation/ioc-startup-gate.md)
 
 - Manual: https://paulscherrerinstitute.github.io/ecmccfg/manual/
 - Configuration examples: https://github.com/paulscherrerinstitute/ecmccfg/tree/master/examples/PSI/best_practice
