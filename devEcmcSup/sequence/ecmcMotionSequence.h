@@ -322,6 +322,9 @@ private:
   int32_t statAction_ = ECMC_SEQ_ACTION_NOP;
   int32_t statErrorId_ = 0;
   int32_t statStepCount_ = 0;
+  int32_t statMaxSteps_ = 0;
+  // Configuration-only counter; polled by the sequence asyn port.
+  std::atomic<int32_t> cfgRevision_{0};
   double statElapsedMs_ = 0.0;
   char statStepName_[ECMC_SEQ_TEXT_LEN] = {0};
   char statErrorText_[ECMC_SEQ_TEXT_LEN] = {0};
