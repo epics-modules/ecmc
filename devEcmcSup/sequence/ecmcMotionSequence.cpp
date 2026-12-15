@@ -31,6 +31,7 @@ constexpr int kHardMaxSteps = 256;
 
 enum class SeqParamKind {
   Int32,
+  AtomicInt32,
   Float64,
   String
 };
@@ -454,6 +455,16 @@ public:
     return 0;
   }
 
+  int addAtomicIntParam(const char *name, std::atomic<int32_t> *value) {
+    int reason = -1;
+    if (createParam(name, asynParamInt32, &reason) != asynSuccess) {
+      return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
+    }
+    bindings_.push_back({reason, SeqParamKind::AtomicInt32, value, sizeof(*value), false, nullptr, nullptr});
+    refreshParam(reason);
+    return 0;
+  }
+
   int addDoubleParam(const char *name, double *value, bool writable, int *paramOut) {
     int reason = -1;
     if (createParam(name, asynParamFloat64, &reason) != asynSuccess) {
@@ -493,6 +504,9 @@ public:
     case SeqParamKind::Int32:
       setIntegerParam(reason, *static_cast<int32_t *>(binding->data));
       break;
+    case SeqParamKind::AtomicInt32:
+      setIntegerParam(reason, static_cast<std::atomic<int32_t> *>(binding->data)->load());
+      break;
     case SeqParamKind::Float64:
       setDoubleParam(reason, *static_cast<double *>(binding->data));
       break;
@@ -516,7 +530,12 @@ public:
 
   asynStatus readInt32(asynUser *pasynUser, epicsInt32 *value) override {
     auto *binding = bindingForReason(pasynUser ? pasynUser->reason : -1);
-    if (!binding || !value || binding->kind != SeqParamKind::Int32) return asynError;
+    if (!binding || !value) return asynError;
+    if (binding->kind == SeqParamKind::AtomicInt32) {
+      *value = static_cast<std::atomic<int32_t> *>(binding->data)->load();
+      return asynSuccess;
+    }
+    if (binding->kind != SeqParamKind::Int32) return asynError;
     *value = *static_cast<int32_t *>(binding->data);
     return asynSuccess;
   }
@@ -575,6 +594,7 @@ ecmcMotionSequence *motionSeqs[ECMC_MAX_MOTION_SEQUENCES] = {nullptr};
 
 ecmcMotionSequence::ecmcMotionSequence(int index, int maxSteps, const char *portName)
   : index_(index), maxSteps_(maxSteps), steps_(maxSteps) {
+  statMaxSteps_ = maxSteps;
   rtTriggers_.reserve(maxSteps > 0 ? maxSteps : 1);
   copyText(portName_, sizeof(portName_), portName);
   copyText(edit_.name, sizeof(edit_.name), "Step");
@@ -702,6 +722,8 @@ int ecmcMotionSequence::createAsynParams(ecmcMotionSequencePort *port) {
   ADD_PARAM(addIntParam(port, "stat.action", &statAction_, false, &statActionParam_));
   ADD_PARAM(addIntParam(port, "stat.error_id", &statErrorId_, false, &statErrorIdParam_));
   ADD_PARAM(addIntParam(port, "stat.step_count", &statStepCount_, false, &statStepCountParam_));
+  ADD_PARAM(addIntParam(port, "stat.max_steps", &statMaxSteps_, false, nullptr));
+  ADD_PARAM(port->addAtomicIntParam("stat.cfg_revision", &cfgRevision_));
   ADD_PARAM(addDoubleParam(port, "stat.elapsed_ms", &statElapsedMs_, false, &statElapsedMsParam_));
   ADD_PARAM(addStringParam(port, "stat.step_name", statStepName_, sizeof(statStepName_), false, &statStepNameParam_));
   ADD_PARAM(addStringParam(port, "stat.error_text", statErrorText_, sizeof(statErrorText_), false, &statErrorTextParam_));
@@ -1558,7 +1580,7 @@ int ecmcMotionSequence::insertStep(int stepIndex) {
     if (steps_[maxSteps_ - 1].enabled) {
       return setError(ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE, "Cannot insert: last step is enabled.");
     }
-    for (auto &step : steps_) {
+    for (auto step : steps_) {
       bool deletedTarget = false;
       rewriteBranchTargets(&step, stepIndex, 1, false, &deletedTarget);
       if ((step.action == ECMC_SEQ_ACTION_BRANCH_ITEM ||
@@ -1573,10 +1595,15 @@ int ecmcMotionSequence::insertStep(int stepIndex) {
                         "Cannot insert: branch false target would exceed max steps.");
       }
     }
+    for (auto &step : steps_) {
+      bool deletedTarget = false;
+      rewriteBranchTargets(&step, stepIndex, 1, false, &deletedTarget);
+    }
     for (int i = maxSteps_ - 1; i > stepIndex; --i) {
       steps_[i] = steps_[i - 1];
     }
     steps_[stepIndex] = ecmcSeqStep();
+    cfgRevision_.fetch_add(1);
   }
 
   statValid_ = 0;
@@ -1627,6 +1654,7 @@ int ecmcMotionSequence::deleteStep(int stepIndex) {
       steps_[i] = steps_[i + 1];
     }
     steps_[maxSteps_ - 1] = ecmcSeqStep();
+    cfgRevision_.fetch_add(1);
   }
 
   statValid_ = 0;
@@ -1667,6 +1695,7 @@ int ecmcMotionSequence::setStep(int stepIndex,
     step.acceleration = acceleration;
     step.deceleration = deceleration;
     step.timeoutMs = timeoutMs;
+    cfgRevision_.fetch_add(1);
   }
   statValid_ = 0;
   statArmed_ = 0;
@@ -1696,6 +1725,7 @@ int ecmcMotionSequence::setStepText(int stepIndex,
     copyText(step.transition, sizeof(step.transition), transition);
     copyText(step.onError, sizeof(step.onError), onError);
     copyText(step.args, sizeof(step.args), args);
+    cfgRevision_.fetch_add(1);
   }
   statValid_ = 0;
   statArmed_ = 0;
