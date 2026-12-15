@@ -89,10 +89,10 @@ including the migration of selected diagnostic parameters to `ecmcRTLog`.
 
 - High-rate acquisition with suitable EtherCAT terminals and the DAQ plugin
 - Realtime scalar acquisition from axis, PLC and physical EtherCAT sources
-- Finite captures and continuous block streaming on the independent
+- Continuous block streaming on the independent
   `ecmcSampler` asyn port
 - Up to 32 sampler channels with a configurable cycle divisor
-- Finite captures up to 65,536 samples per channel and 600 seconds
+- Up to 4096 samples per streaming block; finite capture core retained internally
 - Continuous streaming with configurable publication rate, block sequence
   and dropped-block diagnostics
 
