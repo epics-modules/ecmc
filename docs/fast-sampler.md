@@ -1,61 +1,87 @@
-# Fast sampler (experimental feature branch)
+# Fast sampler
 
-First stage: EPICS-independent finite capture core. 32 channels, one session,
-integer cycle divisor, preallocated channel-major Float64 storage, explicit
-terminal ownership handoff. No runtime hook or asyn registration yet.
+ECMC provides synchronous scalar sampling on the independent `ecmcSampler`
+asyn port (address 0). Sampling takes place in the cyclic thread after the
+safety plugin and before asyn publication/EtherCAT send. Source configuration,
+block copying and waveform callbacks take place outside the cyclic thread.
 
-The existing ecmcAsynPortDriver auxiliary-port mechanism propagates RT
-refresh and callbacks to its children. Do NOT attach the sampler there:
-use an independent non-RT asyn driver, following the RT logger architecture.
+## Current interface: continuous streaming
 
-Source resolution must use existing ecmcDataAccess descriptors where safe.
-Retain ownership outside RT; raw pointers must not be invalidated while
-sampling. Descriptor lifetime is not sufficient by itself: configuration
-and source teardown must be serialized against runtime exit. Audit computed
-readers and reject non-RT-owned sources, arrays and lossy 64-bit integer
-transport initially. No shared_ptr copies or destruction on RT.
+The service starts a continuous streaming session. The finite capture core
+remains in the implementation and offline tests, but there is no selectable
+finite capture command through this asyn service. In particular,
+`SAMPLER_SAMPLES` is a readback, not a writable capture length.
 
-Integration must serialize arm/release/result access with runtime transitions.
-The RT hook belongs after ordinary producers and the safety plugin, before
-asyn publication/EtherCAT send. Runtime exit must acknowledge stop before
-source teardown. Verify actual cycle counter semantics and timing metadata.
-No new allocations, locks, callbacks or whole-waveform copies on RT.
+| Parameter | Meaning |
+| --- | --- |
+| `SAMPLER_SOURCE1..32` | Source names; empty slots are unused |
+| `SAMPLER_DIVISOR` | Sample every N cyclic ticks (1–65536, default 1) |
+| `SAMPLER_PUBLISH_RATE` | Requested blocks/s (integer 1–100, default 20) |
+| `SAMPLER_FRAME_MODE` | 0 = data waveform callbacks; 1 = framed callbacks |
+| `SAMPLER_COMMAND` | 1 = start; 0 = stop; 2 = release |
+| `SAMPLER_STATE` | 0 Idle, 1 Armed, 2 Running, 3 Complete, 4 Stopped, 5 Invalid |
+| `SAMPLER_SAMPLES` | Calculated samples per block |
+| `SAMPLER_RATE` | Sampling rate in Hz |
+| `SAMPLER_PUBLISH_RATE_ACT` | Calculated block rate in Hz |
+| `SAMPLER_COUNT` | Sample count in latest block |
+| `SAMPLER_SESSION` | Session identifier |
+| `SAMPLER_SEQUENCE` | Latest block sequence |
+| `SAMPLER_FIRST_CYCLE` | First runtime-relative cycle in latest block |
+| `SAMPLER_DROPPED` | Cumulative dropped-block count reported with latest block |
+| `SAMPLER_INVALID_CHANNEL` | One-based rejected source slot at Start; runtime invalidation reports the active binding index |
+| `SAMPLER_DATA1..32` | Latest Float64 sample blocks |
+| `SAMPLER_FRAME1..32` | Latest framed Float64 blocks when frame mode is enabled |
 
-Next: bind real sources, integrate lifecycle, independent non-RT asyn driver
-and fixed waveform records, Python backend, timing/overflow tests. Finite
-capture first; streaming blocks later. No full ECMC build in this phase.
+Configure sources, divisor, publication rate and frame mode while idle.
+A completed Start requires runtime admission and at least one supported source.
+The sample rate is the cyclic frequency divided by the divisor. The block
+length is the rounded ratio of sample rate to requested publication rate,
+and must be 1–4096 samples. The actual block rate is sample rate divided by
+block length. At 1 kHz, divisor 1 and 20 Hz publication yield 50 samples per
+block. Stop and wait for terminal state and publisher completion before
+releasing or reconfiguring; retry release if it is temporarily rejected.
+Use a single controlling client per session.
 
-Runtime stage: the cyclic loop now contains a gated hook after the safety plugin
-and before asyn publication. The gate stays closed in production until the
-independent control service is connected. The runtime gate supports explicit
-close and an in-flight acknowledgment; actual service must serialize control
-and ensure teardown waits outside existing RT locks. 65536 samples/channel
-(16 MiB) reserved in this experimental branch. Cycle index is runtime-relative.
+## Sources
 
-Independent port ecmcSampler now exposes polled finite captures, with no
-RT callbacks and no waveform copies before completion. Configure contiguous
-SAMPLER_SOURCE1..32, SAMPLER_DIVISOR and SAMPLER_SAMPLES while Idle.
-SAMPLER_COMMAND: 1=start, 0=stop, 2=release. SAMPLER_STATE:
-0 Idle, 1 Armed, 2 Running, 3 Complete, 4 Stopped, 5 Invalid.
-Read SAMPLER_COUNT, SAMPLER_RATE, SAMPLER_SESSION and SAMPLER_DATA1..32
-after terminal state, then release. SAMPLER_INVALID_CHANNEL reports the
-one-based source slot for a rejected source or a channel that became invalid
-during capture. Capture max 65536 samples and 600 seconds.
-Sources include direct axis scalars (for example, ax6.enc.actpos), PLC scalar
-parameters registered under plcs. (for example, plcs.ax12.mon.lowsoftlim or
-plcs.plc1.static.value), and physical EtherCAT inputs and outputs named
-ecN.sM.entry. Append .bit with a zero-based bit index to select one bit of an
-integer entry. Axis words use axN.status and axN.control. These words also
-support a zero-based bit suffix, for example ax5.status.1 for enabled and
-ax5.status.3 for busy. PLC channels sample the most recent value of the PLC variable.
-Cyclic value sampling runs under the existing main asyn port lock, which
-also serializes ordinary EPICS writes and IOC-shell ecmcWriteParam writes.
-The sampler service itself never acquires that lock, including on Start:
-source metadata is resolved under the sampler's non-RT control mutex while
-runtime admission is open. Runtime close uses the same control mutex before
-configuration or source teardown. The cyclic exit closes admission after
-releasing RT locks and before publishing configuration mode. Simulated
-entries and providers with other unsynchronized writers require separate support.
-The sampler accepts float32/float64 and signed or unsigned scalar integers up
-to 32 bits. Configuration and readout are serialized by a non-RT mutex; shutdown closes admission before exit hooks.
-No automatic stream publication yet. One client must own the whole session.
+Supported source examples:
+
+- `ax6.enc.actpos`: direct axis scalar.
+- `ax5.status`, `ax5.control`: packed axis words.
+- `ax5.status.3`: zero-based bit selection (busy).
+- `plcs.plc1.static.value`: registered PLC scalar.
+- `ec0.s2.positionActual01`: physical EtherCAT scalar entry.
+
+Integer EtherCAT entries also support zero-based bit suffixes. The service
+accepts Float32/Float64 and signed or unsigned scalar integers up to 32 bits.
+Arrays, unsupported computed or unsynchronized sources, external axis
+position setters and simulated EtherCAT entries are not supported by this
+service. PLC values are the last stored values; sampling faster than the PLC
+scan does not generate new PLC values.
+
+## Block transport and synchronization
+
+Frame mode includes six Float64 header values before the samples, in order:
+session, sequence, first cycle, sample rate, divisor and cumulative dropped
+blocks. Frame waveforms therefore need capacity for up to 4102 elements.
+Only one waveform callback format is active per session; ordinary data
+waveforms remain readable in frame mode.
+
+Use matching session and sequence identifiers to associate channels; callbacks
+are paced in groups and are not an atomic multi-channel delivery. Frame mode
+is preferred when detecting gaps or aligning channels. The preallocated
+single-producer/single-consumer buffer never waits for the reader or overwrites
+a held block. If publication cannot keep up, blocks are dropped and reported;
+a client must not assume every sample was delivered.
+
+The non-RT service serializes source resolution and lifecycle changes.
+Runtime exit closes sampling admission and acknowledges in-flight sampling
+before source teardown. The independent sampler port does not acquire the
+main asyn port lock; cyclic reads occur under the existing cyclic lock.
+No new sampler mutex or waveform callback runs in the cyclic sampling path.
+
+## Validation
+
+See [hardware-free tests](../tests/README.md) for sampler core, source binding,
+runtime gate and stream buffer regressions. These do not replace live IOC
+streaming checks or target-system realtime performance measurements.
