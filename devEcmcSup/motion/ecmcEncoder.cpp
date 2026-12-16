@@ -403,9 +403,11 @@ void ecmcEncoder::setActPos(double pos) {
   actPosOld_   = pos;
   actPosLocal_ = pos;
 
-  // Must clear velocity filter
-  velocityFilter_->initFilter(pos);
+  // Referencing changes coordinates, not physical velocity.
+  velocityFilter_->initFilter(0);
   positionFilter_->initFilter(pos);
+  delayCompStateValid_ = false;
+  actVel_ = actVelLocal_ = 0;
   actPos_ = pos;
 }
 
@@ -643,7 +645,7 @@ int ecmcEncoder::readHwActPos(bool masterOK, bool domainOK) {
     rawPosDouble_ = rawPosUint_;
     data_->status_.currentPositionActualRaw = rawPosUint_;
   }
-  // if(!encInitilized_ && masterOk_) {
+  const bool wasInitialized = encInitilized_;
   if (!encInitilized_) {
     // if ready bit defined
     if (hwReadyBitDefined_) {
@@ -736,12 +738,9 @@ int ecmcEncoder::readHwActPos(bool masterOK, bool domainOK) {
     actPosLocal_ = actPosLocal_ - lookupTableScale_ * lookupTable_->getValue(lookupPos);
   }
 
-  // If first valid value (at first hw ok),
-  // then store the same position in last cycle value.
-  // This to avoid over/underflow since actPosOld_ is initiated to 0.
-  if (!masterOKOld_ && masterOK) {
-    actPosOld_ = actPosLocal_;
-  }
+  // If first valid value arrives after master startup, synchronize the
+  // velocity baseline after position processing, not on the master edge alone.
+  const bool firstValidSample = !wasInitialized;
 
   const double moduloRange = data_->control_.moduloRange;
   // Check modulo
@@ -785,6 +784,14 @@ int ecmcEncoder::readHwActPos(bool masterOK, bool domainOK) {
   if (enablePositionFilter_) {
     actPosLocal_ = positionFilter_->getFiltPos(actPosLocal_,
                                                moduloRange);
+  }
+
+  if (firstValidSample) {
+    velocityFilter_->initFilter(0);
+    actPosOld_ = actPosLocal_;
+    delayCompStateValid_ = false;
+  } else if (!masterOKOld_ && masterOK) {
+    actPosOld_ = actPosLocal_;
   }
 
   // This value belongs to the encoder PDO sample time. Delay compensation
