@@ -3010,6 +3010,16 @@ void ecmcMotionSequence::compileThreadEntry(void *userObj) {
   static_cast<ecmcMotionSequence *>(userObj)->compileLoop();
 }
 
+int getMotionSeqCount(int *count) {
+  *count = 0;
+  for (int i = 0; i < ECMC_MAX_MOTION_SEQUENCES; ++i) {
+    if (motionSeqs[i]) {
+      ++*count;
+    }
+  }
+  return 0;
+}
+
 int createMotionSeq(int index, int maxSteps, const char *portName) {
   if (index < 0 || index >= ECMC_MAX_MOTION_SEQUENCES) {
     LOGERR("%s/%s:%d: ERROR: Motion sequence index %d out of range.\n",

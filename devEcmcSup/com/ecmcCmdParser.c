@@ -5515,6 +5515,10 @@ parse_get_axis_commands:
     SEND_RESULT_OR_ERROR_AND_RETURN_INT(getAxisGroupIndexByName(cIdBuffer, &iValue));
   }
 
+  if (strcmp(myarg_1, "GetMotionSeqCount()") == 0) {
+    SEND_RESULT_OR_ERROR_AND_RETURN_INT(getMotionSeqCount(&iValue));
+  }
+
   /*GetAxisGroupIndexByName()*/
   nvals = strcmp(myarg_1, "GetAxisGroupCount()");
 

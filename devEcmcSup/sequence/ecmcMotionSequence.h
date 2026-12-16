@@ -63,6 +63,7 @@ extern "C" {
 #endif
 
 int createMotionSeq(int index, int maxSteps, const char *portName);
+int getMotionSeqCount(int *count);
 
 #ifdef __cplusplus
 }
