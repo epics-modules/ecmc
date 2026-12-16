@@ -742,6 +742,8 @@ int ecmcMotionSequence::createAsynParams(ecmcMotionSequencePort *port) {
   port->setWriteCallback(cmdParam, asynWriteCompile, this);
   ADD_PARAM(addIntParam(port, "cmd.arm", &cmdArm_, true, &cmdParam));
   port->setWriteCallback(cmdParam, asynWriteArm, this);
+  ADD_PARAM(addIntParam(port, "cmd.step_set", &cmdStepSet_, true, &cmdParam));
+  port->setWriteCallback(cmdParam, asynWriteStepSet, this);
   ADD_PARAM(addIntParam(port, "cmd.start", &cmdStart_, true, &cmdParam));
   port->setWriteCallback(cmdParam, asynWriteStart, this);
   ADD_PARAM(addIntParam(port, "cmd.stop", &cmdStop_, true, &cmdParam));
@@ -2962,6 +2964,11 @@ asynStatus ecmcMotionSequence::asynWriteCompile(void *data, size_t bytes, asynPa
 asynStatus ecmcMotionSequence::asynWriteArm(void *data, size_t bytes, asynParamType type, void *userObj) {
   if (!commandWriteAsserted(data, bytes, type)) return asynSuccess;
   return static_cast<ecmcMotionSequence *>(userObj)->arm() ? asynError : asynSuccess;
+}
+
+asynStatus ecmcMotionSequence::asynWriteStepSet(void *data, size_t bytes, asynParamType type, void *userObj) {
+  if (type != asynParamInt32 || !data || bytes < sizeof(epicsInt32)) return asynError;
+  return static_cast<ecmcMotionSequence *>(userObj)->setCurrentStep(*static_cast<epicsInt32 *>(data)) ? asynError : asynSuccess;
 }
 
 asynStatus ecmcMotionSequence::asynWriteStart(void *data, size_t bytes, asynParamType type, void *userObj) {

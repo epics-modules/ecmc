@@ -195,6 +195,7 @@ private:
   static asynStatus asynWriteDelete(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteCompile(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteArm(void *data, size_t bytes, asynParamType type, void *userObj);
+  static asynStatus asynWriteStepSet(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteStart(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteStop(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteReset(void *data, size_t bytes, asynParamType type, void *userObj);
@@ -279,6 +280,7 @@ private:
   int32_t cmdReadToCmdLine_ = 0;
   int32_t cmdCompile_ = 0;
   int32_t cmdArm_ = 0;
+  int32_t cmdStepSet_ = 0;
   int32_t cmdStart_ = 0;
   int32_t cmdStop_ = 0;
   int32_t cmdReset_ = 0;
