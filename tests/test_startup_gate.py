@@ -451,6 +451,46 @@ body = master_identity + initialization + r'''
       plc.sparse = false;
       tick();
       assert(plc.axisCalls == 4 && plc.globalCalls == 2);
+    } else if (scenario == 17) {
+      // A permanently unready native axis must not hold healthy axes or PLCs.
+      // Unlike the bus timeout, the per-axis wait is diagnostic and recoverable.
+      iocRunning = true;
+      axes[0].startup = axes[2].startup = false;
+      axes[1].error = 99; // Non-communication drive fault, not auto-reset.
+      ticks(8);
+      assert(startup.axisInitializationReleased && !startup.commandsReleased);
+      assert(axes[0].released && !axes[1].released && axes[2].released);
+      assert(axes[1].error == 99 && axes[1].resets == 0);
+      ticks(60); // Cross several five-second diagnostic intervals.
+      assert(!startup.timedOut && !startup.commandsReleased);
+      assert(axes[0].released && !axes[1].released && axes[2].released);
+      assert(axes[0].cycles == 68 && axes[1].cycles == 68 && axes[2].cycles == 68);
+      assert(safety.calls == 68 && ethercat.receives == 68);
+      expectDispatch(0,61);
+      // Recover only the failed endpoint; no runtime restart needed.
+      axes[1].error = 0;
+      axes[1].startup = false;
+      tick();
+      assert(startup.commandsReleased && !startupCommandsHeld);
+      assert(axes[1].released);
+      expectDispatch(1,61);
+    } else if (scenario == 18) {
+      // An unrelated pending motor record must not block a ready group.
+      iocRunning = true;
+      readyAxes();
+      axes[1].motorReady = false;
+      masterSlave.masterAxis = 2;
+      masterSlave.groupReady = true;
+      ticks(8);
+      assert(axes[0].released && !axes[1].released && axes[2].released);
+      assert(!startup.commandsReleased && masterSlave.calls == 1);
+      ticks(24);
+      assert(masterSlave.calls == 25 && sequence.calls == 0 && pvt.calls == 0);
+      assert(plc.globalCalls == 25 && plc.axisCalls == 75);
+      axes[1].motorReady = true;
+      tick();
+      assert(startup.commandsReleased && masterSlave.calls == 26);
+      assert(sequence.calls == 1 && pvt.calls == 1);
     } else if (scenario == 15) {
       // Verification failure/timeout stays held even if later ordinary status
       // appears healthy. Cyclic I/O, safety and publication continue.
@@ -537,7 +577,7 @@ void checkRuntimeObjects() {
 }
 int main() {
   checkRuntimeObjects();
-  for (int scenario = 0; scenario < 17; ++scenario) {
+  for (int scenario = 0; scenario < 19; ++scenario) {
     startupGateConfigured = scenario != 4 && scenario != 8 && scenario != 9 && scenario != 12 && scenario != 14 && scenario != 15 && scenario != 16;
     iocRunning = false;
     iocExitRequested = false;
