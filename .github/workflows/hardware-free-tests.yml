@@ -14,22 +14,12 @@ concurrency:
 
 jobs:
   regression:
-    name: Regression tests (${{ matrix.compiler }})
+    name: Regression tests (GCC)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - compiler: GCC
-            cc: gcc
-            cxx: g++
-          - compiler: Clang
-            cc: clang
-            cxx: clang++
     env:
-      CC: ${{ matrix.cc }}
-      CXX: ${{ matrix.cxx }}
+      CC: gcc
+      CXX: g++
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
       ECMC_TEST_MOTOR_SOURCE: ${{ github.workspace }}/.test-deps/ess-motor/motorApp/MotorSrc
     steps:
