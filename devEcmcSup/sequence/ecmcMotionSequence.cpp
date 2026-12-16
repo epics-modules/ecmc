@@ -1928,6 +1928,7 @@ int ecmcMotionSequence::runCompile() {
     std::lock_guard<std::mutex> guard(planMutex_);
     compiledPlan_ = compiledPlan;
     activePlan_ = compiledPlan_;
+    setPlanStepIndex(-1);
   }
   statStepCount_ = enabledCount;
   statValid_ = 1;
@@ -2000,7 +2001,7 @@ int ecmcMotionSequence::arm() {
   }
   statArmed_ = 1;
   statState_ = ECMC_SEQ_STATE_ARMED;
-  statStepIndex_ = -1;
+  setPlanStepIndex(-1);
   statAction_ = ECMC_SEQ_ACTION_NOP;
   statElapsedMs_ = 0.0;
   copyText(statStepName_, sizeof(statStepName_), "");
@@ -2043,7 +2044,7 @@ int ecmcMotionSequence::reset() {
   }
   statRunning_ = 0;
   statArmed_ = 0;
-  statStepIndex_ = -1;
+  setPlanStepIndex(-1);
   statAction_ = ECMC_SEQ_ACTION_NOP;
   statElapsedMs_ = 0.0;
   copyText(statStepName_, sizeof(statStepName_), "");
@@ -2083,12 +2084,14 @@ int ecmcMotionSequence::requestCurrentStepRTSafe(int configuredStepIndex) {
   return 0;
 }
 
+void ecmcMotionSequence::setPlanStepIndex(int index) {
+  planStepIndex_ = index;
+  statStepIndex_ = index >= 0 && index < static_cast<int32_t>(activePlan_.size())
+    ? activePlan_[index].sourceStepIndex : -1;
+}
+
 int ecmcMotionSequence::getStepId() const {
-  if (statStepIndex_ < 0 ||
-      statStepIndex_ >= static_cast<int32_t>(activePlan_.size())) {
-    return -1;
-  }
-  return activePlan_[statStepIndex_].sourceStepIndex;
+  return statStepIndex_;
 }
 
 void ecmcMotionSequence::executeRT(double cycleTimeS) {
@@ -2104,7 +2107,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     clearTriggersRT();
     statRunning_ = 0;
     statArmed_ = 0;
-    statStepIndex_ = -1;
+    setPlanStepIndex(-1);
     statAction_ = ECMC_SEQ_ACTION_NOP;
     statElapsedMs_ = 0.0;
     copyText(statStepName_, sizeof(statStepName_), "");
@@ -2124,7 +2127,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     if (!statRunning_ && statValid_) {
       statArmed_ = 1;
       statState_ = ECMC_SEQ_STATE_ARMED;
-      statStepIndex_ = -1;
+      setPlanStepIndex(-1);
       statAction_ = ECMC_SEQ_ACTION_NOP;
       statElapsedMs_ = 0.0;
       copyText(statStepName_, sizeof(statStepName_), "");
@@ -2136,8 +2139,8 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     if (statArmed_) {
       statRunning_ = 1;
       statState_ = ECMC_SEQ_STATE_RUNNING;
-      if (statStepIndex_ < 0) {
-        statStepIndex_ = 0;
+      if (planStepIndex_ < 0) {
+        setPlanStepIndex(0);
       }
       clearTriggersRT();
       resetStepRuntimeRT();
@@ -2159,15 +2162,15 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     return;
   }
 
-  if (statStepIndex_ < 0 ||
-      statStepIndex_ >= static_cast<int32_t>(activePlan_.size())) {
+  if (planStepIndex_ < 0 ||
+      planStepIndex_ >= static_cast<int32_t>(activePlan_.size())) {
     finishSequenceRT();
     return;
   }
 
   evalTriggersRT(cycleTimeS);
 
-  auto &step = activePlan_[statStepIndex_];
+  auto &step = activePlan_[planStepIndex_];
   const bool entering = !rtStepEntered_;
   if (!rtStepEntered_) {
     rtStepEntered_ = true;
@@ -2454,7 +2457,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
 void ecmcMotionSequence::advanceStepRT() {
   rtChildSeq_ = nullptr;
   resetStepRuntimeRT();
-  statStepIndex_++;
+  setPlanStepIndex(planStepIndex_ + 1);
 }
 
 bool ecmcMotionSequence::jumpToConfiguredStepRT(int configuredStepIndex) {
@@ -2463,7 +2466,7 @@ bool ecmcMotionSequence::jumpToConfiguredStepRT(int configuredStepIndex) {
       if (rtChildSeq_) rtChildSeq_->stopRT();
       rtChildSeq_ = nullptr;
       resetStepRuntimeRT();
-      statStepIndex_ = static_cast<int32_t>(i);
+      setPlanStepIndex(static_cast<int32_t>(i));
       return true;
     }
   }
@@ -2478,7 +2481,7 @@ void ecmcMotionSequence::finishSequenceRT() {
   statRunning_ = 0;
   statArmed_ = 0;
   statState_ = ECMC_SEQ_STATE_DONE;
-  statStepIndex_ = -1;
+  setPlanStepIndex(-1);
   statAction_ = ECMC_SEQ_ACTION_NOP;
   statElapsedMs_ = 0.0;
   copyText(statStepName_, sizeof(statStepName_), "");
@@ -2676,7 +2679,7 @@ bool ecmcMotionSequence::startFromActivePlanRT() {
   }
   statRunning_ = 1;
   statState_ = ECMC_SEQ_STATE_RUNNING;
-  statStepIndex_ = 0;
+  setPlanStepIndex(0);
   statAction_ = ECMC_SEQ_ACTION_NOP;
   statElapsedMs_ = 0.0;
   statErrorId_ = 0;

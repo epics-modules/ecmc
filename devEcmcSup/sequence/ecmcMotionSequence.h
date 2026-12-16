@@ -178,7 +178,8 @@ public:
   int getArmed() const { return statArmed_; }
   int getRunning() const { return statRunning_; }
   int getCompileBusy() const { return statCompileBusy_; }
-  int getStepIndex() const { return statStepIndex_; }
+  // Legacy compact execution index; getStepId() and the status PV use configured IDs.
+  int getStepIndex() const { return planStepIndex_; }
   int getStepId() const;
   int getAction() const { return statAction_; }
   int getErrorId() const { return statErrorId_; }
@@ -230,6 +231,7 @@ private:
   int prepareStep(int stepIndex, ecmcSeqStep &step);
   int prepareItemStep(int stepIndex, ecmcSeqStep &step);
   int prepareBranchStep(int stepIndex, ecmcSeqStep &step);
+  void setPlanStepIndex(int index);
   bool jumpToConfiguredStepRT(int configuredStepIndex);
   int runCompile();
   void compileLoop();
@@ -318,7 +320,8 @@ private:
   int32_t statArmed_ = 0;
   int32_t statRunning_ = 0;
   int32_t statCompileBusy_ = 0;
-  int32_t statStepIndex_ = -1;
+  int32_t planStepIndex_ = -1;  // Compact execution cursor.
+  int32_t statStepIndex_ = -1;  // Configured step ID exposed via asyn.
   int32_t statAction_ = ECMC_SEQ_ACTION_NOP;
   int32_t statErrorId_ = 0;
   int32_t statStepCount_ = 0;
