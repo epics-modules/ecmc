@@ -957,6 +957,75 @@ int main() {
       CHECK(!r.axis->getErrorID()); CHECK(enc->getPowerReady());
       ++count;
     }
+    // Ordinary continuously powered encoders: exercise the real PDO read,
+    // initialization and velocity filter, independently of relay power logic.
+    // Accumulate failures so a startup failure does not hide recovery cases.
+    int velocityFailures=0;
+    for (int mode=0; mode<5; ++mode)
+      for (int window : {1, 10, 100})
+        for (bool delay : {false,true}) {
+      scenario="encoder velocity startup/recovery/reference";
+      try {
+        Rig r(true,false,mode!=1,false,false);
+        auto *enc=r.axis->getPrimEnc();
+        CHECK(enc->setPowerEnable(false)==0);
+        CHECK(enc->setPosFilterEnable(false)==0);
+        CHECK(enc->setVeloFilterSize(window)==0);
+        CHECK(enc->setVelFilterEnable(true)==0);
+        CHECK(enc->setDelayCyclesAndEnable(2,delay)==0);
+        r.alarm=0; r.ready=0; r.raw=0;
+        auto sample=[&](bool master) { enc->readEntries(master); };
+        auto stationary=[&]() {
+          for(int i=0;i<window+3;++i) {
+            sample(true);
+            CHECK(std::isfinite(enc->getActVel()));
+            CHECK(std::abs(enc->getActVel())<1e-8);
+          }
+        };
+        if(mode==0 || mode==1) {
+          // Master becomes operational with a nonzero absolute position.
+          for(int i=0;i<20;++i) sample(false);
+          r.raw=49419; r.ready=1;
+          stationary();
+          CHECK(std::abs(enc->getActPos()-49.419)<1e-8);
+        } else if(mode==2) {
+          // Master is already operational, but encoder data/ready arrives later.
+          r.healthy=0;
+          for(int i=0;i<20;++i) sample(true);
+          r.healthy=1;
+          for(int i=0;i<20;++i) sample(true);
+          r.raw=49419; r.ready=1;
+          stationary();
+          CHECK(std::abs(enc->getActPos()-49.419)<1e-8);
+        } else {
+          r.raw=10000; r.ready=1;
+          // Establish a settled baseline before isolating the next event.
+          for(int i=0;i<window+5;++i) sample(true);
+          if(mode==3) {
+            // Invalid domain while master remains operational; invalid PDO
+            // contents must not create a velocity impulse on recovery.
+            r.healthy=0; r.raw=0;
+            for(int i=0;i<20;++i) sample(true);
+            r.healthy=1; r.raw=10000;
+          } else {
+            // Position-only referencing changes coordinates, not mechanics.
+            enc->setActPos(49.419);
+          }
+          stationary();
+        }
+        // Verify actual motion is not masked by initialization handling.
+        for(int i=0;i<window+3;++i) { r.raw+=2; sample(true); }
+        CHECK(std::abs(enc->getActVel()-2.0)<1e-6);
+        for(int i=0;i<window+3;++i) sample(true);
+        CHECK(std::abs(enc->getActVel())<1e-8);
+        ++count;
+      } catch(const std::exception &error) {
+        ++velocityFailures;
+        std::cerr<<"mode="<<mode<<" window="<<window<<" delay="<<delay
+                 <<" "<<error.what()<<'\n';
+      }
+    }
+    CHECK(velocityFailures==0);
     std::cout<<"Encoder relay power: "<<count<<" production axis/encoder scenarios passed.\n";
   } catch(const std::exception &error) { std::cerr<<error.what()<<'\n'; return 1; }
 }
