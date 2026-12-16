@@ -65,6 +65,8 @@ public:
   int rawTurnsOld_ = 0, rawTurns_ = 0;
   double rawPosOffset_ = 0, rawPosMultiTurn_ = 0;
   double actPosOld_ = 0, actPosLocal_ = 0, actPos_ = 0;
+  double actVel_ = 0, actVelLocal_ = 0;
+  bool delayCompStateValid_ = false;
   Filter velocity, position;
   Filter *velocityFilter_ = &velocity, *positionFilter_ = &position;
   bool actPosEntryUsesFloatingPoint() { return floatingPoint; }
@@ -138,7 +140,13 @@ void testEncoderInitialization() {
         ecmcEncoder encoder;
         encoder.encType_ = type;
         encoder.floatingPoint = floating;
+        encoder.actVel_ = 12;
+        encoder.actVelLocal_ = -8;
+        encoder.delayCompStateValid_ = true;
         encoder.setActPos(-123.25);
+        assert(encoder.actVel_ == 0 && encoder.actVelLocal_ == 0);
+        assert(!encoder.delayCompStateValid_);
+        assert(encoder.velocity.position == 0);
         encoder.setHomed(homed);
         const double offset = encoder.rawPosOffset_;
         const int calls = encoder.position.calls;
