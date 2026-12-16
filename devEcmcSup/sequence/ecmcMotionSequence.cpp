@@ -29,6 +29,42 @@ namespace {
 constexpr int kDefaultMaxSteps = 32;
 constexpr int kHardMaxSteps = 256;
 
+// RT-only ownership of issued motion, not of configured sequence axes.
+// No axis-side cyclic processing or synchronization is required.
+struct SequenceMotionOwner {
+  ecmcMotionSequence *sequence = nullptr;
+  ecmcAxisBase *axis = nullptr;
+  unsigned int request = 0;
+  unsigned int motorRequest = 0;
+};
+SequenceMotionOwner motionOwners[ECMC_MAX_AXES];
+
+bool ownerCurrent(int id) {
+  const auto &owner = motionOwners[id];
+  return owner.sequence && owner.axis && axes[id] == owner.axis &&
+         owner.request == owner.axis->getMotionCommandRequestCounter() &&
+         owner.motorRequest == owner.axis->getMotionCommandMotorRecordRequestCounter() &&
+         owner.axis->getTrajDataSourceType() == ECMC_DATA_SOURCE_INTERNAL;
+}
+
+bool isSequenceMotion(int action) {
+  return action == ECMC_SEQ_ACTION_MC_HOME ||
+         action == ECMC_SEQ_ACTION_MC_MOVE_ABSOLUTE ||
+         action == ECMC_SEQ_ACTION_MC_MOVE_RELATIVE ||
+         action == ECMC_SEQ_ACTION_MC_MOVE_VELOCITY;
+}
+
+void releaseSequenceMotion(ecmcMotionSequence *sequence, bool stop) {
+  for (int id = 0; id < ECMC_MAX_AXES; ++id) {
+    auto &owner = motionOwners[id];
+    if (owner.sequence != sequence) continue;
+    if (stop && ownerCurrent(id) && owner.axis->getBusy()) {
+      owner.axis->stopMotion(0);
+    }
+    owner = SequenceMotionOwner();
+  }
+}
+
 enum class SeqParamKind {
   Int32,
   AtomicInt32,
@@ -2057,6 +2093,10 @@ int ecmcMotionSequence::getStepId() const {
 
 void ecmcMotionSequence::executeRT(double cycleTimeS) {
   if (requestReset_.exchange(0, std::memory_order_acq_rel)) {
+    releaseSequenceMotion(this, true);
+    requestStart_.store(0, std::memory_order_release);
+    requestArm_.store(0, std::memory_order_release);
+    requestStepSetPending_.store(0, std::memory_order_release);
     if (rtChildSeq_) {
       rtChildSeq_->stopRT();
       rtChildSeq_ = nullptr;
@@ -2076,15 +2116,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
   }
 
   if (requestStop_.exchange(0, std::memory_order_acq_rel)) {
-    if (rtChildSeq_) {
-      rtChildSeq_->stopRT();
-      rtChildSeq_ = nullptr;
-    }
-    clearTriggersRT();
-    statRunning_ = 0;
-    statArmed_ = 0;
-    statState_ = ECMC_SEQ_STATE_STOPPED;
-    resetStepRuntimeRT();
+    stopRT();
     return;
   }
 
@@ -2136,6 +2168,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
   evalTriggersRT(cycleTimeS);
 
   auto &step = activePlan_[statStepIndex_];
+  const bool entering = !rtStepEntered_;
   if (!rtStepEntered_) {
     rtStepEntered_ = true;
     rtStepElapsedMs_ = 0.0;
@@ -2155,6 +2188,48 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
 
   ecmcMcAxisRef axisRef;
   axisRef.axisIndex = step.axis;
+
+  // Reject overlapping commands before calling a motion FB. In particular,
+  // an absolute/velocity FB can otherwise overwrite another owner's target.
+  const bool motion = isSequenceMotion(step.action);
+  const bool axisWrite = motion || step.action == ECMC_SEQ_ACTION_MC_HALT ||
+    step.action == ECMC_SEQ_ACTION_MC_POWER || step.action == ECMC_SEQ_ACTION_MC_RESET ||
+    step.action == ECMC_SEQ_ACTION_SET_ENC_HOMED;
+  ecmcAxisBase *motionAxis = nullptr;
+  unsigned int requestBefore = 0;
+  if (axisWrite && step.axis >= 0 && step.axis < ECMC_MAX_AXES && axes[step.axis]) {
+    auto &owner = motionOwners[step.axis];
+    if (owner.sequence && !ownerCurrent(step.axis)) owner = SequenceMotionOwner();
+    if (owner.sequence && owner.sequence != this && owner.axis->getBusy()) {
+      failStepRT(ERROR_AXIS_BUSY, "Axis motion owned by another sequence.");
+      return;
+    }
+    if (motion) {
+      motionAxis = axes[step.axis];
+      if (!entering && owner.sequence != this) {
+        failStepRT(ERROR_AXIS_BUSY, "Sequence motion command replaced.");
+        return;
+      }
+      if (entering && motionAxis->getBusy() && owner.sequence != this) {
+        failStepRT(ERROR_AXIS_BUSY, "Axis already moving.");
+        return;
+      }
+      requestBefore = motionAxis->getMotionCommandRequestCounter();
+    }
+  }
+
+  // Called immediately after each FB invocation, before it can advance or fail.
+  const auto recordMotion = [&](const ecmcMcFBBase &fb) {
+    if (!motionAxis || fb.Error || fb.CommandAborted) return;
+    const auto request = motionAxis->getMotionCommandRequestCounter();
+    if (request != requestBefore || (!entering && motionOwners[step.axis].sequence == this)) {
+      auto &owner = motionOwners[step.axis];
+      owner.sequence = this;
+      owner.axis = motionAxis;
+      owner.request = request;
+      owner.motorRequest = motionAxis->getMotionCommandMotorRecordRequestCounter();
+    }
+  };
 
   switch (step.action) {
   case ECMC_SEQ_ACTION_NOP:
@@ -2185,6 +2260,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
                 step.acceleration,
                 step.deceleration,
                 step.itemValue);
+    recordMotion(rtHome_);
     if (rtHome_.Error) {
       failStepRT(static_cast<int>(rtHome_.ErrorID), "MC_Home failed.");
     } else if (rtHome_.CommandAborted) {
@@ -2200,6 +2276,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
                         step.velocity,
                         step.acceleration,
                         step.deceleration);
+    recordMotion(rtMoveAbsolute_);
     if (rtMoveAbsolute_.Error) {
       failStepRT(static_cast<int>(rtMoveAbsolute_.ErrorID), "MC_MoveAbsolute failed.");
     } else if (rtMoveAbsolute_.CommandAborted) {
@@ -2215,6 +2292,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
                         step.velocity,
                         step.acceleration,
                         step.deceleration);
+    recordMotion(rtMoveRelative_);
     if (rtMoveRelative_.Error) {
       failStepRT(static_cast<int>(rtMoveRelative_.ErrorID), "MC_MoveRelative failed.");
     } else if (rtMoveRelative_.CommandAborted) {
@@ -2229,8 +2307,11 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
                         step.velocity,
                         step.acceleration,
                         step.deceleration);
+    recordMotion(rtMoveVelocity_);
     if (rtMoveVelocity_.Error) {
       failStepRT(static_cast<int>(rtMoveVelocity_.ErrorID), "MC_MoveVelocity failed.");
+    } else if (rtMoveVelocity_.CommandAborted) {
+      failStepRT(ERROR_AXIS_BUSY, "MC_MoveVelocity aborted.");
     } else if (step.waitForDone) {
       double actualVelocity = 0.0;
       if (!axes[step.axis] ||
@@ -2342,6 +2423,12 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     } else if (step.childSeq->statState_ == ECMC_SEQ_STATE_STOPPED) {
       failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "RunSequence child stopped.");
     } else if (step.childSeq->statState_ == ECMC_SEQ_STATE_DONE) {
+      // Adopt outstanding nonblocking child motion so a later parent STOP
+      // still reaches it. No action on axes subsequently taken by others.
+      for (int id = 0; id < ECMC_MAX_AXES; ++id) {
+        if (motionOwners[id].sequence == step.childSeq && ownerCurrent(id))
+          motionOwners[id].sequence = this;
+      }
       advanceStepRT();
     } else if (!step.childSeq->statRunning_) {
       failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "RunSequence child not running.");
@@ -2373,6 +2460,7 @@ void ecmcMotionSequence::advanceStepRT() {
 bool ecmcMotionSequence::jumpToConfiguredStepRT(int configuredStepIndex) {
   for (size_t i = 0; i < activePlan_.size(); ++i) {
     if (activePlan_[i].sourceStepIndex == configuredStepIndex) {
+      if (rtChildSeq_) rtChildSeq_->stopRT();
       rtChildSeq_ = nullptr;
       resetStepRuntimeRT();
       statStepIndex_ = static_cast<int32_t>(i);
@@ -2399,6 +2487,7 @@ void ecmcMotionSequence::finishSequenceRT() {
 }
 
 void ecmcMotionSequence::failStepRT(int errorId, const char *message) {
+  releaseSequenceMotion(this, true);
   if (rtChildSeq_) {
     rtChildSeq_->stopRT();
     rtChildSeq_ = nullptr;
@@ -2599,6 +2688,10 @@ bool ecmcMotionSequence::startFromActivePlanRT() {
 }
 
 void ecmcMotionSequence::stopRT() {
+  releaseSequenceMotion(this, true);
+  requestStart_.store(0, std::memory_order_release);
+  requestArm_.store(0, std::memory_order_release);
+  requestStepSetPending_.store(0, std::memory_order_release);
   statRunning_ = 0;
   statArmed_ = 0;
   statState_ = ECMC_SEQ_STATE_STOPPED;
